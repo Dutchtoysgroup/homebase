@@ -7,13 +7,37 @@ extern double hb_zoom(double, int64_t);
 
 @interface HBDelegate : NSObject <NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate>
 @property(nonatomic, assign) WKWebView *webView;
+@property(nonatomic) NSUInteger menuRequest;
 @end
 
 @implementation HBDelegate
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app { return YES; }
 
-- (void)navigate:(NSMenuItem *)sender { [self.webView loadRequest:sender.representedObject]; }
+// Keep the editor, caches and JavaScript runtime alive when a menu command
+// can use the workspace router. A login page or older server still works.
+- (void)navigate:(NSMenuItem *)sender {
+    NSURLRequest *request = sender.representedObject;
+    WKWebView *web = self.webView;
+    NSUInteger generation = ++_menuRequest;
+    if (![web.URL.host isEqualToString:@"homebase.dashboard-exit.com"]) {
+        [web loadRequest:request];
+        return;
+    }
+    [web callAsyncJavaScript:
+        @"return location.origin === 'https://homebase.dashboard-exit.com' && "
+         "!window.dispatchEvent(new CustomEvent('homebase:blood-go',{detail:path,cancelable:true}))"
+        arguments:@{@"path":request.URL.path} inFrame:nil inContentWorld:WKContentWorld.pageWorld
+        completionHandler:^(id handled, NSError *error) {
+            if (generation != self.menuRequest) return;
+            if (getenv("HOMEBASE_SMOKE")) {
+                BOOL ok = !error && [handled boolValue];
+                NSLog(@"Homebase Blood menu: %@", ok ? @"OK" : @"FAILED");
+                exit(ok ? 0 : 1);
+            }
+            if (error || ![handled boolValue]) [web loadRequest:request];
+        }];
+}
 - (void)changeZoom:(NSMenuItem *)sender { self.webView.pageZoom = hb_zoom(self.webView.pageZoom, sender.tag); }
 
 - (void)webView:(WKWebView *)web decidePolicyForNavigationAction:(WKNavigationAction *)action
@@ -113,12 +137,17 @@ extern double hb_zoom(double, int64_t);
     [view performActionForItemAtIndex:[view indexOfItemWithTitle:NSLocalizedString(@"blood.groter", nil)]];
     BOOL zoom = web.pageZoom > 1.09;
     [view performActionForItemAtIndex:[view indexOfItemWithTitle:NSLocalizedString(@"blood.normaal", nil)]];
-    [web evaluateJavaScript:@"document.title.includes('Homebase') && !!document.querySelector('main button, main a')"
+    [web evaluateJavaScript:
+        @"window.addEventListener('homebase:blood-go',e=>{"
+         "e.stopImmediatePropagation();if(e.detail==='/inbox')e.preventDefault()},{capture:true,once:true});"
+         "document.title.includes('Homebase') && !!document.querySelector('main button, main a')"
           completionHandler:^(id loaded, NSError *error) {
         BOOL ok = !error && [loaded boolValue] && [web.URL.host isEqualToString:@"homebase.dashboard-exit.com"]
             && zoom && web.pageZoom == 1 && web.window.visible;
         NSLog(@"Homebase Blood smoke: %@; host=%@ zoom=%d", ok ? @"OK" : @"FAILED", web.URL.host, zoom);
-        exit(ok ? 0 : 1);
+        if (!ok) exit(1);
+        NSMenu *go = [NSApp.mainMenu itemWithTitle:NSLocalizedString(@"blood.ga", nil)].submenu;
+        [go performActionForItemAtIndex:[go indexOfItemWithTitle:NSLocalizedString(@"inbox.titel", nil)]];
     }];
 }
 @end

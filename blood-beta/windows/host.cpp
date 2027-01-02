@@ -8,6 +8,7 @@
 #include <strsafe.h>
 #include <wrl.h>
 #include <stdint.h>
+#include <wchar.h>
 #include "WebView2.h"
 #include "Labels.h"
 
@@ -28,6 +29,7 @@ constexpr UINT showError = WM_APP + 1;
 HWND window;
 HWND retry;
 bool smoke, offline, minimized;
+UINT menuRequest;
 ComPtr<ICoreWebView2Controller> controller;
 ComPtr<ICoreWebView2> web;
 
@@ -108,9 +110,39 @@ void go(int index) {
     }
 }
 
+void finishSmoke();
+
+// Dispatch only a validated, static Blood path in the Homebase document.
+// Fall back to an ordinary navigation during sign-in, offline or on an older site.
+void menuPage(int index) {
+    const UINT generation = ++menuRequest;
+    PWSTR source = nullptr;
+    const bool home = !offline && SUCCEEDED(web->get_Source(&source)) && source &&
+        wcsncmp(source, origin, _countof(origin) - 1) == 0 && source[_countof(origin) - 1] == L'/';
+    CoTaskMemFree(source);
+    wchar_t url[128], script[320];
+    if (home && page(index, url) && SUCCEEDED(StringCchPrintfW(script, _countof(script),
+        L"location.origin === '%s' && !window.dispatchEvent(new CustomEvent('homebase:blood-go',"
+        L"{detail:'%s',cancelable:true}))", origin, url + _countof(origin) - 1))) {
+        const HRESULT started = web->ExecuteScript(script,
+            Callback<ICoreWebView2ExecuteScriptCompletedHandler>([index, generation](HRESULT hr, PCWSTR value) -> HRESULT {
+                if (!window || !web || generation != menuRequest) return S_OK;
+                const bool handled = SUCCEEDED(hr) && value && !lstrcmpW(value, L"true");
+                if (smoke) {
+                    if (handled) finishSmoke();
+                    else PostQuitMessage(11);
+                } else if (!handled) go(index);
+                return S_OK;
+            }).Get());
+        if (SUCCEEDED(started)) return;
+    }
+    if (smoke) PostQuitMessage(11);
+    else go(index);
+}
+
 void command(UINT id) {
     if (!web) return;
-    if (id >= Page && id < Page + _countof(titles)) return go(id - Page);
+    if (id >= Page && id < Page + _countof(titles)) return menuPage(id - Page);
     switch (id) {
         case Back: web->GoBack(); break;
         case Forward: web->GoForward(); break;
@@ -174,24 +206,30 @@ void smokeTest() {
     controller->get_ZoomFactor(&reset);
     if (bigger < 1.09 || reset != 1) { PostQuitMessage(5); return; }
     if (FAILED(web->ExecuteScript(
+        L"window.addEventListener('homebase:blood-go',e=>{e.stopImmediatePropagation();"
+        L"if(e.detail==='/inbox')e.preventDefault()},{capture:true,once:true});"
         L"location.origin === 'https://homebase.dashboard-exit.com' && document.title.includes('Homebase')",
         Callback<ICoreWebView2ExecuteScriptCompletedHandler>([](HRESULT hr, PCWSTR value) -> HRESULT {
             if (FAILED(hr) || !value || lstrcmpW(value, L"true")) { PostQuitMessage(6); return S_OK; }
-            ShowWindow(window, SW_MINIMIZE);
-            BOOL showing = TRUE;
-            controller->get_IsVisible(&showing);
-            bool ok = !showing;
-            ComPtr<ICoreWebView2_19> memory;
-            if (SUCCEEDED(web.As(&memory))) {
-                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL level;
-                ok = ok && SUCCEEDED(memory->get_MemoryUsageTargetLevel(&level)) &&
-                    level == COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW;
-            }
-            ShowWindow(window, SW_RESTORE);
-            controller->get_IsVisible(&showing);
-            PostQuitMessage(ok && showing ? 0 : 7);
+            command(Page + 1);
             return S_OK;
         }).Get()))) PostQuitMessage(6);
+}
+
+void finishSmoke() {
+    ShowWindow(window, SW_MINIMIZE);
+    BOOL showing = TRUE;
+    controller->get_IsVisible(&showing);
+    bool ok = !showing;
+    ComPtr<ICoreWebView2_19> memory;
+    if (SUCCEEDED(web.As(&memory))) {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL level;
+        ok = ok && SUCCEEDED(memory->get_MemoryUsageTargetLevel(&level)) &&
+            level == COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW;
+    }
+    ShowWindow(window, SW_RESTORE);
+    controller->get_IsVisible(&showing);
+    PostQuitMessage(ok && showing ? 0 : 7);
 }
 
 HRESULT ready(HRESULT hr, ICoreWebView2Controller *created) {
