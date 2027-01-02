@@ -6,6 +6,7 @@ import { AccessError, getPageAccess, type CurrentUser } from "./access";
 import { can } from "./permissions";
 import { addDays } from "./db-model";
 import { localParts } from "./automation-model";
+import { vandaagNl } from "./te-laat";
 import { maakBon, uitBon } from "./herstel";
 import { t } from "./teksten";
 
@@ -164,14 +165,13 @@ export async function myWeek(user: CurrentUser, weekStart: string, now = new Dat
   const parentIds = [...new Set(rows.map((r) => r.parentId).filter((x): x is string => Boolean(x)))];
   const parents = parentIds.length ? await db.select({ id: pages.id, title: pages.title }).from(pages).where(inArray(pages.id, parentIds)) : [];
   const parentTitle = new Map(parents.map((p) => [p.id, p.title || "Naamloos bord"]));
-  const local = (d: Date) => d.toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
   const entries: WeekEntry[] = rows.map((r) => ({
     id: r.id,
     pageId: r.pageId,
     title: r.title || "Naamloos",
     databaseId: r.parentId,
     databaseTitle: (r.parentId && parentTitle.get(r.parentId)) || "",
-    day: local(r.startedAt),
+    day: vandaagNl(r.startedAt),
     startedAt: r.startedAt.toISOString(),
     endedAt: r.endedAt?.toISOString() ?? null,
     seconds: Math.round(((r.endedAt ?? now).getTime() - r.startedAt.getTime()) / 1000),

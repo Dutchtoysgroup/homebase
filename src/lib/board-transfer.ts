@@ -1,3 +1,4 @@
+import { transferFields } from "./transfer-fields";
 import type { DatabaseData } from "./databases";
 import type { RelatedDb } from "./db-compute";
 import type { Props, PropValue, Row } from "./db-model";
@@ -18,10 +19,23 @@ type PackedRow = [
 const VALUE_OFFSET = 8; // Na de acht vaste velden van PackedRow.
 type Payload = [columns: string[][], people: (string | null)[], rows: PackedRow[]];
 
+// Bij importeren of tegelijk aanpassen hebben veel regels dezelfde tijd.
+// Bewaar per veld alleen de laatste omzetting, ook voor een heel groot bord.
+function lastTime<T extends number | string, R>(convert: (value: T) => R) {
+  let previous: T;
+  let result: R;
+  return (value: T) => {
+    if (previous !== value) {
+      previous = value;
+      result = convert(value);
+    }
+    return result;
+  };
+}
+
 export function packRows(input: Row[]): TransferRows {
   if (input.length < 100) return input;
-  const columns: string[][] = [];
-  const columnIndex = new Map<string, number>();
+  const { keys: columns, indexFor } = transferFields();
   const people = new Map<string | null, number>();
   const author = (id: string | null) => {
     const known = people.get(id);
@@ -31,26 +45,29 @@ export function packRows(input: Row[]): TransferRows {
     return index;
   };
   const rows: PackedRow[] = [];
-  let index = -1;
+  const createdTime = lastTime(Date.parse);
+  const updatedTime = lastTime(Date.parse);
   for (const row of input) {
     // De database levert volledige metadata. Bij afwijkende rijen is het originele formaat veilig.
     if (row.position === undefined || row.createdBy === undefined || row.updatedBy === undefined) return input;
-    const created = Date.parse(row.createdAt);
-    const updated = row.updatedAt === row.createdAt ? created : Date.parse(row.updatedAt);
+    const created = createdTime(row.createdAt);
+    const updated = row.updatedAt === row.createdAt ? created : updatedTime(row.updatedAt);
     if (!Number.isFinite(created) || !Number.isFinite(updated)) return input;
     const keys = Object.keys(row.props);
     // De volgorde én de aanwezige velden mogen per item verschillen, ook bij subitems.
-    const last = columns[index];
-    if (!last || last.length !== keys.length || keys.some((key, i) => key !== last[i])) {
-      const signature = JSON.stringify(keys);
-      index = columnIndex.get(signature) ?? -1;
-      if (index < 0) {
-        index = columns.push(keys) - 1;
-        columnIndex.set(signature, index);
-      }
-    }
-    rows.push([row.id, row.title, row.position, created, updated === created ? null : updated,
-      author(row.createdBy), author(row.updatedBy), index, ...Object.values(row.props)]);
+    // Eén array op de juiste lengte. Geen tweede lijst van alle waarden
+    // en geen groei van de array bij het kopiëren van de kolommen.
+    const packed = new Array(VALUE_OFFSET + keys.length) as PackedRow;
+    packed[0] = row.id;
+    packed[1] = row.title;
+    packed[2] = row.position;
+    packed[3] = created;
+    packed[4] = updated === created ? null : updated;
+    packed[5] = author(row.createdBy);
+    packed[6] = author(row.updatedBy);
+    packed[7] = indexFor(keys);
+    for (let j = 0; j < keys.length; j++) packed[VALUE_OFFSET + j] = row.props[keys[j]!];
+    rows.push(packed);
   }
   const payload: Payload = [columns, [...people.keys()], rows];
   return JSON.stringify(payload);
@@ -59,9 +76,11 @@ export function packRows(input: Row[]): TransferRows {
 export function unpackRows(input: TransferRows): Row[] {
   if (typeof input !== "string") return input;
   const [columns, people, packed]: Payload = JSON.parse(input);
+  const createdTime = lastTime((time: number) => new Date(time).toISOString());
+  const updatedTime = lastTime((time: number) => new Date(time).toISOString());
   return packed.map((row): Row => {
     const [id, title, position, created, updated, creator, editor, index] = row;
-    const createdAt = new Date(created).toISOString();
+    const createdAt = createdTime(created);
     const keys = columns[index]!;
     const props: Props = {};
     for (let i = 0; i < keys.length; i++) {
@@ -74,7 +93,7 @@ export function unpackRows(input: TransferRows): Row[] {
       }
     }
     return {
-      position, id, title, props, createdAt, updatedAt: updated === null ? createdAt : new Date(updated).toISOString(),
+      position, id, title, props, createdAt, updatedAt: updated === null ? createdAt : updatedTime(updated),
       createdBy: people[creator], updatedBy: people[editor],
     };
   });

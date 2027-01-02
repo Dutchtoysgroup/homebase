@@ -9,6 +9,7 @@ import {
   dueState,
   filterItems,
   noteCounts,
+  SMART_LISTS,
   formatRepeat,
   nextDue,
   parseQuickAdd,
@@ -71,6 +72,22 @@ const item = (over: Partial<NoteItem>): NoteItem => ({
 });
 
 describe("notities en taken: model", () => {
+  it("telt elke slimme lijst als de zichtbare open regels, ook rond de jaargrens", () => {
+    const bronnen = ["notes", "todo", "assigned", "shared"] as const;
+    const dagen = [null, "2026-12-30", "2026-12-31T23:59", "2027-01-01", "2027-01-06", "2027-01-07"];
+    const items = Array.from({ length: 240 }, (_, n) => item({
+      id: String(n), source: bronnen[n % bronnen.length], kind: n % 5 === 0 ? "note" : "task",
+      listId: n % 3 ? null : "a", due: dagen[n % dagen.length], parentId: n % 7 ? undefined : String(n - 1),
+      done: n % 13 === 0, pinned: n % 2 === 0, sharedWith: n % 9 === 0 ? ["Kim"] : undefined,
+    }));
+    for (const day of ["2026-12-31", "2027-01-01"]) {
+      const counts = noteCounts(items, day, [{ id: "a" }]);
+      for (const { key } of SMART_LISTS) {
+        expect(counts[key]).toBe(key === "done" ? 0 : filterItems(items, key, day).length);
+      }
+    }
+  });
+
   it("herkent datums bij snel toevoegen, zoals TickTick", () => {
     expect(parseQuickAdd("Bellen met Box morgen", TODAY)).toEqual({ title: "Bellen met Box", day: "2026-12-02" });
     expect(parseQuickAdd("Vandaag posten", TODAY)).toEqual({ title: "posten", day: TODAY });

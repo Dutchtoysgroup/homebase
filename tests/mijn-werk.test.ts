@@ -53,6 +53,24 @@ describe("Mijn werk: regels (R38)", () => {
     expect(packList(list)).toBe(list);
   });
 
+  it("behoudt bij gelijke veldtellingen de namen, volgorde en eigen JSON-velden", () => {
+    const basis = task({ title: "" });
+    const rij = [
+      { ...basis, finishedAt: "2026-12-01T10:00:00.000Z" },
+      { ...basis, finishedDay: "2026-12-01" },
+      { finishedDay: "2026-12-01", ...basis },
+      { ...basis, ["__proto__"]: { extra: true } },
+    ];
+    const lijst = Array.from({ length: 60 }, (_, i) => rij[i % rij.length]);
+    const compact = packList(lijst);
+    expect(typeof compact).toBe("string");
+    const terug = unpackList(compact);
+    expect(JSON.stringify(terug)).toBe(JSON.stringify(lijst));
+    expect(Object.getPrototypeOf(terug[3])).toBe(Object.prototype);
+    expect(Object.hasOwn(terug[3], "__proto__")).toBe(true);
+    expect("extra" in terug[3]).toBe(false);
+  });
+
   it.each([2, 100])("stuurt %i taken alleen opnieuw bij gewijzigde inhoud, rechten of volgorde", (size) => {
     const list = Array.from({ length: size }, (_, i) => task({ title: `Item ${i}` }));
     const first = listSnapshot(list);

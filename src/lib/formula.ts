@@ -178,12 +178,15 @@ export function stampIn(d: Date, timeZone: string | undefined, withTime: boolean
 /** Een moment als "muurklok" (de getoonde datum en tijd, zonder zomer- of wintertijd), om in kalenderdagen te rekenen. */
 const wall = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds());
 
+// Eén formatter voor de hele kolom. Houd ook de uitvoer voor ongeldige datums gelijk.
+let dateLabel: Intl.DateTimeFormat | undefined;
 export function toText(v: FValue): string {
   if (v === null) return "";
   if (Array.isArray(v)) return v.map(toText).join(", ");
   if (isDate(v)) {
     const d = toDate(v)!;
-    const s = d.toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" });
+    dateLabel ??= new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short", year: "numeric" });
+    const s = Number.isNaN(d.getTime()) ? d.toString() : dateLabel.format(d);
     return v.start.length > 10 ? `${s} ${v.start.slice(11, 16)}` : s;
   }
   if (typeof v === "boolean") return v ? "waar" : "onwaar";

@@ -11,7 +11,6 @@
 import type { Opties } from "./invoer-model";
 import {
   addDays,
-  dayOf,
   firstOfType,
   noteListProperty,
   notePinProperty,
@@ -260,7 +259,7 @@ export function todoItems(schema: DbSchema, rows: Row[], listId: string = TODO_L
   });
 }
 
-export const dueDay = (due: string | null) => (due ? dayOf({ start: due }) : null);
+export const dueDay = (due: string | null) => (due ? due.slice(0, 10) : null);
 
 /**
  * Gedeeld met mij (één betekenis, src/lib/gedeeld.ts): een notitie of to-do van een collega die met jou gedeeld is.
@@ -324,43 +323,59 @@ export function filterItems(items: NoteItem[], key: string, today: string, folde
 /** Tellers voor de zijbalk. Doorloop de open hoofdtaken en notities één keer voor
  * alle labels, lijsten en mappen, ook wanneer iemand tientallen labels heeft. */
 export function noteCounts(items: NoteItem[], today: string, lists: Pick<Option, "id" | "folder">[]): Record<string, number> {
-  const counts: Record<string, number> = {};
-  const open = filterItems(items, "all", today);
-  for (const { key } of SMART_LISTS) {
-    // Vandaag en de komende week tonen ook subtaken met een eigen deadline.
-    const pool = key === "today" || key === "week" ? items : open;
-    counts[key] = key === "done" ? 0 : key === "all" ? open.length : filterItems(pool, key, today).length;
-  }
+  const counts: Record<SmartKey, number> & Record<string, number> = {
+    all: 0, today: 0, week: 0, inbox: 0, pinned: 0, assigned: 0, shared: 0, done: 0,
+  };
+  const last = addDays(today, 6);
+  const ids = idsForSubtasks(items);
   const folderByList = new Map(lists.map(o => [o.id, o.folder]));
   const add = (key: string) => { counts[key] = (counts[key] ?? 0) + 1; };
-  for (const item of open) {
+  for (const item of items) {
+    // De oudere To Do en Kalender tellen alle open regels uit hun eigen bron.
+    if (!item.done && (item.listId === TODO_LIST || item.listId === CALENDAR_LIST)) add(item.listId);
+    if (item.kind === "task") {
+      if (item.done) continue;
+      // Vandaag en de komende week tonen ook subtaken met een eigen deadline.
+      const day = dueDay(item.due);
+      if (day && day <= last) counts.week++;
+      if (day && day <= today) counts.today++;
+    }
+    if (item.parentId && ids?.has(item.parentId)) continue;
+    counts.all++;
+    if (item.pinned) counts.pinned++;
+    if (item.source === "notes" && item.listId === null) counts.inbox++;
+    if (item.source === "assigned") counts.assigned++;
+    if (isGedeeldMetMij(item) || isDoorMijGedeeld(item)) counts.shared++;
     if (item.listId !== null) {
       add(`list:${item.listId}`);
       const folder = folderByList.get(item.listId);
       if (folder) add(`folder:${folder}`);
     }
-    if (item.labels?.length) {
-      for (const label of new Set(item.labels)) add(`label:${label}`);
-    }
-  }
-  // De oudere To Do en Kalender tellen alle open regels uit hun eigen bron.
-  for (const item of items) {
-    if (!item.done && (item.listId === TODO_LIST || item.listId === CALENDAR_LIST)) add(item.listId);
+    if (item.labels?.length === 1) add(`label:${item.labels[0]}`);
+    else if (item.labels?.length) for (const label of new Set(item.labels)) add(`label:${label}`);
   }
   return counts;
 }
 
+function idsForSubtasks(items: NoteItem[]) {
+  if (!items.some(i => i.parentId)) return null;
+  const ids = new Set<string>();
+  for (const item of items) ids.add(item.id);
+  return ids;
+}
+
 /** Alles behalve subtaken waarvan de hoofdtaak er (nog) is. */
 export function topLevel(items: NoteItem[]): NoteItem[] {
-  if (!items.some((i) => i.parentId)) return items;
-  const ids = new Set(items.map((i) => i.id));
+  const ids = idsForSubtasks(items);
+  if (!ids) return items;
   return items.filter((i) => !i.parentId || !ids.has(i.parentId));
 }
 
 /** Hoofdtaak → subtaken (in de volgorde waarin ze gemaakt zijn). */
 export function subtasksByParent(items: NoteItem[]): Map<string, NoteItem[]> {
-  const ids = new Set(items.map((i) => i.id));
   const out = new Map<string, NoteItem[]>();
+  const ids = idsForSubtasks(items);
+  if (!ids) return out;
   for (const i of items) {
     if (!i.parentId || !ids.has(i.parentId)) continue;
     const list = out.get(i.parentId) ?? [];

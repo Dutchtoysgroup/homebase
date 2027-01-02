@@ -27,6 +27,19 @@ function board(count: number): DatabaseData {
 }
 
 describe("Eerste weergave van een bord", () => {
+  it("wisselt gedeelde en unieke tijdstippen zonder de tijd van een andere rij over te nemen", () => {
+    const rows = board(500).rows.map((row, i) => {
+      const createdAt = new Date(Date.UTC(2026, 11, 31) + Math.floor(i / 10)).toISOString();
+      const updatedAt = i % 3 === 0 ? createdAt : new Date(Date.UTC(2027, 0, 1) + i % 27).toISOString();
+      return { ...row, createdAt, updatedAt };
+    });
+    const data = packRows(rows);
+    expect(typeof data).toBe("string");
+    expect(unpackRows(data)).toStrictEqual(rows);
+    rows[299]!.updatedAt = "ongeldig";
+    expect(packRows(rows)).toBe(rows);
+  });
+
   it("verwerkt ook grote live wijzigingen, overlap en losse updates van de vorige server", () => {
     const data = unpackBoard(packBoard(board(250)));
     const updates = structuredClone(data.rows.slice(1));

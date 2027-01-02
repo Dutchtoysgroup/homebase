@@ -11,9 +11,12 @@
 
 export const TIJDZONE = "Europe/Amsterdam";
 
+let calendar: Intl.DateTimeFormat | undefined;
+
 /** Vandaag in Nederland, als JJJJ-MM-DD. */
 export function vandaagNl(now: Date = new Date()): string {
-  return now.toLocaleDateString("sv-SE", { timeZone: TIJDZONE });
+  calendar ??= new Intl.DateTimeFormat("sv-SE", { timeZone: TIJDZONE });
+  return Number.isNaN(now.getTime()) ? now.toString() : calendar.format(now);
 }
 
 /**

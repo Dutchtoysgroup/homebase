@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluate, FormulaError, parseFormula, stampIn, type FValue } from "@/lib/formula";
+import { evaluate, FormulaError, parseFormula, stampIn, toText, type FValue } from "@/lib/formula";
 import { computeRows, nextIdNumber } from "@/lib/db-compute";
 import type { DbSchema, Row } from "@/lib/db-model";
 
@@ -7,6 +7,12 @@ const run = (src: string, props: Record<string, FValue> = {}, now = new Date(202
   evaluate(parseFormula(src), { prop: (n) => (n in props ? props[n] : null), now });
 
 describe("formuletaal", () => {
+  it.each(["2026-03-29", "2026-10-25T02:25", "2027-01-01", "ongeldig"])("behoudt datumteksten bij hergebruik van de formatter (%s)", (start) => {
+    const d = new Date(start.length > 10 ? start : start + "T00:00");
+    const day = d.toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" });
+    expect(toText({ start })).toBe(start.length > 10 ? day + " " + start.slice(11, 16) : day);
+  });
+
   it("rekent en volgt de rekenregels", () => {
     expect(run("1 + 2 * 3")).toBe(7);
     expect(run("(1 + 2) * 3")).toBe(9);
