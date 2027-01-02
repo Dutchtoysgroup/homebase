@@ -1,26 +1,62 @@
 name: Homebase Blood Windows
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      benchmark:
+        description: Compare against the original Windows beta while its CI artifact is available
+        type: boolean
+        default: false
 permissions:
   contents: read
+  actions: read
+  id-token: write
+  attestations: write
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
+    environment: blood-windows-signing
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - run: npm ci --no-audit --no-fund --ignore-scripts
-      - name: Build, install and test Windows x64
-        shell: pwsh
+      - name: Build native Windows x64 app
         run: ./blood-beta/windows/build.ps1
-      - uses: actions/upload-artifact@v4
+      - name: Sign executable, uninstaller and installer
+        env:
+          BLOOD_WINDOWS_PFX: ${{ secrets.BLOOD_WINDOWS_PFX }}
+          BLOOD_WINDOWS_PASSWORD: ${{ secrets.BLOOD_WINDOWS_PASSWORD }}
+        run: ./blood-beta/windows/package.ps1 -Sign
+      - name: Get previous beta for upgrade and performance checks
+        if: inputs.benchmark
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53309417883
+          name: Homebase-Blood-Windows-x64
+          path: blood-beta/out/baseline
+      - name: Verify install, WebView2, navigation, zoom, minimize, restore and uninstall
+        run: ./blood-beta/windows/test.ps1 -Benchmark:$${{ inputs.benchmark }}
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: |
+            blood-beta/out/Homebase-Blood-Windows-x64-Setup.exe
+            blood-beta/out/Homebase-Blood-Windows-x64.zip
+            blood-beta/out/app/Homebase Blood.exe
+            blood-beta/out/Uninstall.exe
+            blood-beta/out/Homebase-Blood-Beta.cer
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Homebase-Blood-Windows-x64
           if-no-files-found: error
           path: |
             blood-beta/out/Homebase-Blood-Windows-x64-Setup.exe
             blood-beta/out/Homebase-Blood-Windows-x64.zip
+            blood-beta/out/Uninstall.exe
+            blood-beta/out/Homebase-Blood-Beta.cer
+            blood-beta/out/windows-benchmark.json

@@ -1,28 +1,29 @@
 import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import sharp from "sharp";
 import { t } from "../src/lib/teksten.ts";
-import { bloodIcon } from "../desktop-blood/icon.mjs";
+import { renderIcon as image } from "../desktop-blood/icon.mjs";
 
 process.chdir(import.meta.dirname);
 const windows = process.argv[2] === "windows";
-const cwd = "out/core";
+const cwd = windows ? "out/win" : "out/core";
 mkdirSync(cwd, { recursive: true });
-for (const name of ["package.blood", "pages.blood", "../desktop-blood/navigation.blood"]) {
+const sources = windows ? ["windows/package.blood", "windows/main.blood"] : ["package.blood"];
+for (const name of [...sources, "pages.blood", "../desktop-blood/navigation.blood"]) {
   copyFileSync(name, cwd + "/" + name.split("/").pop());
 }
 function blood(...args) {
   execFileSync("blood", args, { cwd, stdio: "inherit" });
 }
-blood("pkg", "lock");
-blood("check");
-blood("lint");
-blood("test");
-const image = size => sharp(bloodIcon).resize(size).png().toBuffer();
+function check() {
+  blood("pkg", "lock");
+  blood("check");
+  blood("lint");
+  blood("test");
+}
 
 if (windows) {
   mkdirSync("out/app", { recursive: true });
-  blood("build", "homebase", "--emit", "cdylib", "--release", "-o", "../app/HomebaseCore.dll");
+  mkdirSync(cwd + "/native", { recursive: true });
   const sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
   const header = Buffer.alloc(6 + sizes.length * 16);
   header.writeUInt16LE(1, 2);
@@ -40,7 +41,7 @@ if (windows) {
     icons.push(png);
     offset += png.length;
   }
-  writeFileSync("out/Homebase.ico", Buffer.concat(icons));
+  writeFileSync(cwd + "/Homebase.ico", Buffer.concat(icons));
 
   const keys = {
     Title: "blood.naam", Go: "blood.ga", View: "blood.weergave", Back: "notities.terug",
@@ -49,12 +50,19 @@ if (windows) {
     Work: "mijnWerk.titel", Inbox: "inbox.titel", Boards: "borden.titel", Notes: "notities.titel",
     Focus: "focus.titel", Settings: "instellingen.titel", Retry: "verbinding.opnieuw",
   };
+  const keysForMenu = { Back: "Alt+←", Forward: "Alt+→", Reload: "Ctrl+R", Larger: "Ctrl++", Smaller: "Ctrl+-", Reset: "Ctrl+0" };
   const labels = Object.entries(keys).map(([field, key]) => {
-    if (!t(key)) throw new Error(key);
-    return "public const string " + field + " = " + JSON.stringify(t(key).replaceAll("&", "&&")) + ";";
+    let label = t(key);
+    if (!label) throw new Error(key);
+    if (keysForMenu[field]) label += "\t" + keysForMenu[field];
+    if (field === "Retry") label = t("blood.offline") + " — " + label;
+    label = label.replaceAll("&", "&&");
+    if (field === "Go" || field === "View") label = "&" + label;
+    return "constexpr wchar_t " + field + "[] = L" + JSON.stringify(label) + ";";
   });
-  writeFileSync("out/Labels.cs", "static class Labels {\n" + labels.join("\n") + "\n}");
+  writeFileSync("out/Labels.h", "namespace Labels {\n" + labels.join("\n") + "\n}\n");
 } else {
+  check();
   mkdirSync("../public/blood", { recursive: true });
   blood("build", "homebase", "--target", "wasm32-unknown-unknown", "--emit", "cdylib", "--release",
     "-o", "../../../public/blood/homebase.wasm");

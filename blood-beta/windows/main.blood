@@ -1,0 +1,11 @@
+namespace homebase
+
+// The Win32 bridge runs the STA message loop. It calls the same exported
+// navigation and zoom functions as the macOS and browser builds.
+priv extern service Windows {
+    fn run() -> u8 = "hb_run"
+}
+
+pub fn main() -> u8 {
+    provide { Windows } { Windows.run() }
+}

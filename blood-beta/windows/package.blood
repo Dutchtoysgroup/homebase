@@ -1,0 +1,22 @@
+Package {
+    name: "homebase"
+    version: "0.2.0"
+    entry: "homebase.main"
+    windows: Windows {
+        product: "Homebase Blood"
+        description: "Homebase Blood"
+        company: "Dutch Toys Group"
+        icon: "Homebase.ico"
+    }
+    ffi: Ffi {
+        symbols: ["hb_run", "hb_zoom", "hb_destination", "hb_path"]
+        windows: Link {
+            lib_dirs: ["native"]
+            libs: [
+                "host", "WebView2LoaderStatic", "user32", "shell32", "shlwapi",
+                "ole32", "oleaut32", "urlmon", "version", "advapi32", "gdi32"
+            ]
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
+    }
+}
