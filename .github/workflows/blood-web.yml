@@ -27,9 +27,14 @@ jobs:
           curl -fsSL --retry 3 https://files.pythonhosted.org/packages/d7/2e/42c49a5b539a595ff5f2293de0bd339636875e44b4c69f51470bdf1d599d/ziglang-0.15.2-py3-none-macosx_12_0_arm64.whl -o zig.whl
           echo "acae2a9ce67ed249ad68d42c21bc73b5f9d51a33ba5ea42f609f78683e8d9bb7  zig.whl" | shasum -a 256 -c -
           unzip -q zig.whl ziglang/zig
+          # Apple Clang in Xcode 16 lacks the wasm32 backend. Use the same
+          # verified LLVM distribution for both compilation and linking.
+          printf '%s\n' '#!/bin/sh' 'exec "$RUNNER_TEMP/blood/ziglang/zig" clang "$@"' > wasm-clang
           printf '%s\n' '#!/bin/sh' 'exec "$RUNNER_TEMP/blood/ziglang/zig" wasm-ld "$@"' > wasm-ld
-          chmod +x ziglang/zig wasm-ld
+          chmod +x ziglang/zig wasm-clang wasm-ld
+          ./wasm-clang -print-targets | grep -w wasm32
           echo "$PWD" >> "$GITHUB_PATH"
+          echo "BLOOD_CC=$PWD/wasm-clang" >> "$GITHUB_ENV"
           echo "BLOOD_WASM_LD=$PWD/wasm-ld" >> "$GITHUB_ENV"
       - name: Rebuild the module and verify the checked-in assets
         run: |
