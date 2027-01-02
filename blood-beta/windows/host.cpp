@@ -865,17 +865,17 @@ HRESULT start() {
 
 void openWindow(const wstring &path) {
     if (!localPath(path) || !environment || extras.size() >= 20) return;
-    const bool small = path.rfind(L"/vastleggen", 0) == 0;
+    const bool capture = path.rfind(L"/vastleggen", 0) == 0;
     RECT base;
     GetWindowRect(home.window, &base);
     const int dpi = int(GetDpiForWindow(home.window)), offset = 28 * (int(extras.size()) % 6 + 1);
-    const int width = MulDiv(small ? 530 : 1100, dpi, 96), height = small ? MulDiv(620, dpi, 96) : base.bottom - base.top;
+    const int width = MulDiv(capture ? 530 : 1100, dpi, 96), height = capture ? MulDiv(620, dpi, 96) : base.bottom - base.top;
     auto view = std::make_unique<View>();
     view->path = path;
     HWND window = CreateWindowExW(0, L"HomebaseBloodExtra", Labels::Title, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-        small ? (GetSystemMetrics(SM_CXSCREEN) - width) / 2 : base.left + offset,
-        small ? (GetSystemMetrics(SM_CYSCREEN) - height) / 2 : base.top + offset,
-        small || width < base.right - base.left ? width : base.right - base.left, height,
+        capture ? (GetSystemMetrics(SM_CXSCREEN) - width) / 2 : base.left + offset,
+        capture ? (GetSystemMetrics(SM_CYSCREEN) - height) / 2 : base.top + offset,
+        capture || width < base.right - base.left ? width : base.right - base.left, height,
         nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!window) return;
     view->window = window;

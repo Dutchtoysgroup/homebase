@@ -23,8 +23,9 @@ node --import tsx prepare.mjs windows
 
 # Link the WebView2 loader into the executable. No .NET host, loader DLL or
 # external runtime files should be needed beside the system's Edge runtime.
+# The runner's C++ headers ask for a newer Clang than it has. Only plain C++17 is used.
 foreach ($name in 'host', 'login', 'update') {
-    clang-cl.exe /nologo /std:c++17 /O1 /Gw /Gy /GR- /EHsc /MT /utf-8 /DNDEBUG /DUNICODE /D_UNICODE /Iout /Iout\sdk\build\native\include /c "windows\$name.cpp" "/Foout\$name.obj"
+    clang-cl.exe /nologo /std:c++17 /O1 /Gw /Gy /GR- /EHsc /MT /utf-8 /DNDEBUG /DUNICODE /D_UNICODE /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /Iout /Iout\sdk\build\native\include /c "windows\$name.cpp" "/Foout\$name.obj"
 }
 llvm-lib.exe /out:out\win\native\host.lib out\host.obj out\login.obj out\update.obj
 Copy-Item out/sdk/build/native/x64/WebView2LoaderStatic.lib out/win/native/
