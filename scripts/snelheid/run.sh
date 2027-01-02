@@ -51,5 +51,9 @@ for _ in $(seq 30); do
 done
 curl -fs -o /dev/null "$AUTH_URL/login" || { tail -20 "$SNELHEID_DIR/server.log"; exit 1; }
 
+node scripts/check-static.mjs "$SNELHEID_PORT"
+
 echo "4/4 meten"
-NODE_PATH="${NODE_PATH:-$(npm root -g)}" node scripts/snelheid/meet.cjs "${1:-1}" | tee "$SNELHEID_DIR/meting.json"
+export NODE_PATH="${NODE_PATH:-$(npm root -g)}"
+node scripts/snelheid/meet.cjs "${1:-1}" | tee "$SNELHEID_DIR/meting.json"
+node scripts/snelheid/blood.cjs "${1:-1}"

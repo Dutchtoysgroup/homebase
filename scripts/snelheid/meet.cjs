@@ -4,9 +4,11 @@ const assert = require('node:assert/strict');
 const os = require('node:os');
 const path = require('node:path');
 const UIT = process.env.SNELHEID_DIR || path.join(os.tmpdir(), 'homebase-snelheid');
-const { board, teams, dashboard } = require(path.join(UIT, 'groot-bord.json'));
+const { board, teams, dashboard, noteList } = require(path.join(UIT, 'groot-bord.json'));
 const throttle = Number(process.argv[2] || 1);
 const url = `http://localhost:${Number(process.env.SNELHEID_PORT || 3100)}/p/${board}?weergave=table`;
+
+const notesUrl = new URL(`/notities?lijst=list:${noteList}`, url).href;
 
 // Op een trage eerste verbinding kan de gebruiker al typen voordat de eventhandlers bestaan.
 // Blokkeer de scripts tijdelijk. Dit draait pas ná de meting omdat routing de browsercache uitschakelt.
@@ -14,8 +16,8 @@ async function checkEarlyInput(p) {
   for (const [page, field, value] of [
     [url, '.mb-search', 'Campagne 777'],
     [new URL('/mijn-werk', url).href, '.mw-add', 'Later afmaken'],
-    [new URL('/notities', url).href, '.tt-add', 'Mijn concept'],
-    [new URL('/notities', url).href, '.tt-search', 'Campagne 163'],
+    [notesUrl, '.tt-add', 'Mijn concept'],
+    [notesUrl, '.tt-search', 'Notitie 163'],
     [new URL('/borden', url).href, '.boards-search', 'Groot bord'],
   ]) {
     let resume;
@@ -41,7 +43,7 @@ async function checkEarlyInput(p) {
       await p.waitForFunction(() => document.querySelectorAll('.mb-group .row-link').length === 1);
       assert.equal(await p.locator('.mb-group .row-link').innerText(), value);
     }
-    if (field === '.mw-add') await p.locator('.mw-add button:enabled').waitFor();
+    if (field === '.mw-add') await p.locator('.mw-add button[type="submit"]:enabled').waitFor();
     if (field === '.tt-search') {
       await p.waitForFunction(() => document.querySelectorAll('.tt-note').length === 1);
       assert.equal(await p.locator('.tt-note .tt-note-title').innerText(), value);
@@ -53,7 +55,7 @@ async function checkEarlyInput(p) {
 // Door de lijst bladeren mag geen oude editor openen. De selectie, de URL en het bewerkbare
 // document moeten ook na meerdere snelle toetsaanslagen en herladen bij hetzelfde item horen.
 async function checkNotes(p) {
-  await p.goto(new URL('/notities', url).href);
+  await p.goto(notesUrl);
   const rows = p.locator('.tt-notes .tt-note');
   const target = rows.nth(10);
   await target.waitFor();

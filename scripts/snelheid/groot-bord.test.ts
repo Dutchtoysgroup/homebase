@@ -6,10 +6,11 @@ import { upsertUserFromLogin, ensurePrivateSpace } from "@/lib/access";
 import { createDatabase, createRow, getDatabase, saveSchema } from "@/lib/databases";
 import { newBoardView } from "@/components/board/board-model";
 import { localParts } from "@/lib/automation-model";
+import { notesDatabaseFor } from "@/lib/notes";
 import { writeContent } from "@/lib/api/content";
 import { starterBlocks } from "@/lib/dashboard-model";
 import { createDashboard } from "@/lib/dashboards";
-import { newId, startSubitems, type DbSchema } from "@/lib/db-model";
+import { newId, noteListProperty, notesViewOf, startSubitems, type DbSchema } from "@/lib/db-model";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -122,5 +123,15 @@ it("groot bord", async () => {
     { type: "chart", props: { kind: "bar", title: "Voortgang", databaseId: board, boards: JSON.stringify(boardIds.slice(1)) } },
   ];
   await writeContent(me, dashboard, { mode: "replace", blocks });
-  writeFileSync(path.join(UIT, "groot-bord.json"), JSON.stringify({ board, teams, dashboard }));
+  // De editor opent na Enter in een notitielijst. Postvak In houdt de
+  // cursor juist in de invoer. Vul de lijst die de test wil gebruiken.
+  const notes = await notesDatabaseFor(me);
+  const { schema: noteSchema } = await getDatabase(me, notes);
+  const category = noteListProperty(noteSchema, notesViewOf(noteSchema));
+  const noteList = category?.options?.find(o => o.kind !== "task")?.id;
+  if (!category || !noteList) throw new Error("Notitielijst ontbreekt");
+  for (let i = 1; i <= 250; i++) {
+    await createRow(me, notes, { title: `Notitie ${i}`, props: { [category.id]: noteList } }, undefined, { quiet: true });
+  }
+  writeFileSync(path.join(UIT, "groot-bord.json"), JSON.stringify({ board, teams, dashboard, noteList }));
 }, 600_000);
