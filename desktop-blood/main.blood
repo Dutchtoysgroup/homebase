@@ -1,0 +1,179 @@
+namespace homebase
+
+// Non-null Objective-C objects and selectors on Apple Silicon.
+@derive(Copy)
+@repr(transparent) priv struct Obj { priv raw: u64 }
+@derive(Copy)
+@repr(transparent) priv struct Selector { priv raw: u64 }
+@derive(Copy)
+@repr(C) priv struct Rect { x: f64, y: f64, width: f64, height: f64 }
+@derive(Copy)
+@repr(C) priv struct Size { width: f64, height: f64 }
+
+priv extern service Mac {
+    fn pool() -> Obj = "objc_autoreleasePoolPush"
+    fn drain(token: Obj) = "objc_autoreleasePoolPop"
+    fn selector(name: std.ffi.CStr) -> Selector = "sel_registerName"
+    @objc("alloc") fn alloc(cls: Obj) -> Obj
+    @objc("init") fn init(obj: Obj) -> Obj
+    @objc("release") fn release(obj: Obj)
+    @objc_class("NSString") fn strings() -> Obj
+    @objc("stringWithUTF8String:") fn string(cls: Obj, value: std.ffi.CStr) -> Obj
+    @objc_class("NSBundle") fn bundles() -> Obj
+    @objc("mainBundle") fn bundle(cls: Obj) -> Obj
+    @objc("localizedStringForKey:value:table:") fn lookup(bundle: Obj, key: Obj, value: Option<Obj>, table: Option<Obj>) -> Obj
+    @objc_class("NSApplication") fn apps() -> Obj
+    @objc("sharedApplication") fn application(cls: Obj) -> Obj
+    @objc("setActivationPolicy:") fn activate_as(app: Obj, policy: i64) -> bool
+    @objc("setDelegate:") fn delegate(app: Obj, delegate: Obj)
+    @objc("setMainMenu:") fn main_menu(app: Obj, menu: Obj)
+    @objc("activate") fn activate(app: Obj)
+    @objc("run") fn run(app: Obj)
+    @objc_class("NSWindow") fn windows() -> Obj
+    @objc("initWithContentRect:styleMask:backing:defer:") fn window(obj: Obj, move rect: Rect, style: u64, backing: u64, later: bool) -> Obj
+    @objc("setContentMinSize:") fn minimum(window: Obj, move size: Size)
+    @objc("setTitle:") fn title(obj: Obj, title: Obj)
+    @objc("setReleasedWhenClosed:") fn release_on_close(window: Obj, flag: bool)
+    @objc("setContentView:") fn content(window: Obj, view: Obj)
+    @objc("center") fn center(window: Obj)
+    @objc("setFrameAutosaveName:") fn autosave(window: Obj, name: Obj) -> bool
+    @objc("makeKeyAndOrderFront:") fn show(window: Obj, sender: Option<Obj>)
+    @objc("makeFirstResponder:") fn focus(window: Obj, view: Obj) -> bool
+    @objc_class("WKWebView") fn webviews() -> Obj
+    @objc_class("WKWebViewConfiguration") fn configurations() -> Obj
+    @objc("initWithFrame:configuration:") fn webview(obj: Obj, move rect: Rect, config: Obj) -> Obj
+    @objc("setAllowsBackForwardNavigationGestures:") fn gestures(view: Obj, flag: bool)
+    @objc("setNavigationDelegate:") fn navigation(view: Obj, delegate: Obj)
+    @objc("setUIDelegate:") fn ui(view: Obj, delegate: Obj)
+    @objc("loadRequest:") fn load(view: Obj, request: Obj) -> Option<Obj>
+    @objc_class("NSURL") fn urls() -> Obj
+    @objc("URLWithString:") fn url(cls: Obj, value: Obj) -> Obj
+    @objc_class("NSURLRequest") fn requests() -> Obj
+    @objc("requestWithURL:") fn request(cls: Obj, url: Obj) -> Obj
+    @objc_class("NSMenu") fn menus() -> Obj
+    @objc("initWithTitle:") fn menu(obj: Obj, title: Obj) -> Obj
+    @objc("addItemWithTitle:action:keyEquivalent:") fn add(menu: Obj, title: Obj, action: Option<Selector>, key: Obj) -> Obj
+    @objc("setSubmenu:") fn submenu(item: Obj, menu: Obj)
+    @objc("setTarget:") fn target(item: Obj, target: Obj)
+    @objc("setRepresentedObject:") fn data(item: Obj, value: Obj)
+    @objc("setTag:") fn tag(item: Obj, tag: i64)
+    @objc_class("HBDelegate") fn delegates() -> Obj
+    @objc("setWebView:") fn bind_view(delegate: Obj, view: Obj)
+}
+
+priv fn ns(value: std.ffi.CStr) -> Obj needs { Mac } {
+    Mac.string(Mac.strings(), value)
+}
+
+priv fn t(key: std.ffi.CStr) -> Obj needs { Mac } {
+    Mac.lookup(Mac.bundle(Mac.bundles()), ns(key), .None, .None)
+}
+
+priv fn request(url: std.ffi.CStr) -> Obj needs { Mac } {
+    Mac.request(Mac.requests(), Mac.url(Mac.urls(), ns(url)))
+}
+
+priv fn section(bar: Obj, name: Obj) -> Obj needs { Mac } {
+    let menu = Mac.menu(Mac.alloc(Mac.menus()), name)
+    let top = Mac.add(bar, name, .None, ns(c""))
+    Mac.submenu(top, menu)
+    Mac.release(menu)
+    menu
+}
+
+priv fn item(menu: Obj, label: std.ffi.CStr, action: std.ffi.CStr, key: std.ffi.CStr) -> Obj needs { Mac } {
+    Mac.add(menu, t(label), .Some(Mac.selector(action)), ns(key))
+}
+
+priv fn link(menu: Obj, delegate: Obj, label: std.ffi.CStr, key: std.ffi.CStr, url: std.ffi.CStr) needs { Mac } {
+    let entry = item(menu, label, c"navigate:", key)
+    Mac.target(entry, delegate)
+    Mac.data(entry, request(url))
+}
+
+priv fn zoom_item(menu: Obj, delegate: Obj, label: std.ffi.CStr, key: std.ffi.CStr, step: i64) needs { Mac } {
+    let entry = item(menu, label, c"changeZoom:", key)
+    Mac.target(entry, delegate)
+    Mac.tag(entry, step)
+}
+
+priv fn install_menu(app: Obj, delegate: Obj) needs { Mac } {
+    let bar = Mac.init(Mac.alloc(Mac.menus()))
+    defer Mac.release(bar)
+    let home = section(bar, ns(c"Homebase Blood"))
+    let _ = item(home, c"blood.over", c"orderFrontStandardAboutPanel:", c"")
+    link(home, delegate, c"instellingen.titel", c",", c"https://homebase.dashboard-exit.com/instellingen")
+    let _ = item(home, c"blood.verberg", c"hide:", c"h")
+    let _ = item(home, c"blood.stop", c"terminate:", c"q")
+
+    let edit = section(bar, t(c"blood.bewerk"))
+    let _ = item(edit, c"blood.herstel", c"undo:", c"z")
+    let _ = item(edit, c"blood.opnieuw", c"redo:", c"Z")
+    let _ = item(edit, c"blood.knip", c"cut:", c"x")
+    let _ = item(edit, c"blood.kopieer", c"copy:", c"c")
+    let _ = item(edit, c"blood.plak", c"paste:", c"v")
+    let _ = item(edit, c"blood.selecteer", c"selectAll:", c"a")
+
+    let go = section(bar, t(c"blood.ga"))
+    let _ = item(go, c"notities.terug", c"goBack:", c"[")
+    let _ = item(go, c"blood.vooruit", c"goForward:", c"]")
+    link(go, delegate, c"mijnWerk.titel", c"H", c"https://homebase.dashboard-exit.com/mijn-werk")
+    link(go, delegate, c"inbox.titel", c"", c"https://homebase.dashboard-exit.com/inbox")
+    link(go, delegate, c"borden.titel", c"", c"https://homebase.dashboard-exit.com/borden")
+    link(go, delegate, c"notities.titel", c"T", c"https://homebase.dashboard-exit.com/notities")
+    link(go, delegate, c"focus.titel", c"F", c"https://homebase.dashboard-exit.com/focus")
+
+    let view = section(bar, t(c"blood.weergave"))
+    let _ = item(view, c"blood.herlaad", c"reload:", c"r")
+    zoom_item(view, delegate, c"blood.groter", c"=", 1)
+    zoom_item(view, delegate, c"blood.kleiner", c"-", -1)
+    zoom_item(view, delegate, c"blood.normaal", c"0", 0)
+    let _ = item(view, c"blood.volledig", c"toggleFullScreen:", c"")
+    let window = section(bar, t(c"blood.venster"))
+    let _ = item(window, c"blood.minimaliseer", c"performMiniaturize:", c"m")
+    let _ = item(window, c"blood.sluit", c"performClose:", c"w")
+    Mac.main_menu(app, bar)
+}
+
+priv fn frame() -> Rect {
+    Rect { x: 0.0, y: 0.0, width: 1320.0, height: 860.0 }
+}
+
+priv fn start() needs { Mac } {
+    let pool = Mac.pool()
+    defer Mac.drain(pool)
+    let app = Mac.application(Mac.apps())
+    let _ = Mac.activate_as(app, 0)
+    let delegate = Mac.init(Mac.alloc(Mac.delegates()))
+    defer Mac.release(delegate)
+    Mac.delegate(app, delegate)
+    install_menu(app, delegate)
+
+    // Titled, closable, miniaturizable, resizable. NSBackingStoreBuffered.
+    let window = Mac.window(Mac.alloc(Mac.windows()), frame(), 15, 2, false)
+    defer Mac.release(window)
+    Mac.release_on_close(window, false)
+    Mac.title(window, ns(c"Homebase Blood"))
+    Mac.minimum(window, Size { width: 720.0, height: 480.0 })
+    Mac.center(window)
+    let _ = Mac.autosave(window, ns(c"HomebaseBlood"))
+
+    let config = Mac.init(Mac.alloc(Mac.configurations()))
+    defer Mac.release(config)
+    let view = Mac.webview(Mac.alloc(Mac.webviews()), frame(), config)
+    defer Mac.release(view)
+    Mac.bind_view(delegate, view)
+    Mac.navigation(view, delegate)
+    Mac.ui(view, delegate)
+    Mac.gestures(view, true)
+    Mac.content(window, view)
+    let _ = Mac.focus(window, view)
+    Mac.show(window, .None)
+    Mac.activate(app)
+    let _ = Mac.load(view, request(c"https://homebase.dashboard-exit.com/"))
+    Mac.run(app)
+}
+
+pub fn main() {
+    provide { Mac } { start() }
+}

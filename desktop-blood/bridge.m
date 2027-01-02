@@ -1,0 +1,124 @@
+// Cocoa protocols deliver Objective-C blocks. The Blood entry point owns the
+// application, menus, window and web view, and decides how to route links.
+#import <WebKit/WebKit.h>
+
+extern int32_t hb_destination(const char *, const char *, int64_t);
+extern double hb_zoom(double, int64_t);
+
+@interface HBDelegate : NSObject <NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate>
+@property(nonatomic, assign) WKWebView *webView;
+@end
+
+@implementation HBDelegate
+
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app { return YES; }
+
+- (void)navigate:(NSMenuItem *)sender { [self.webView loadRequest:sender.representedObject]; }
+- (void)changeZoom:(NSMenuItem *)sender { self.webView.pageZoom = hb_zoom(self.webView.pageZoom, sender.tag); }
+
+- (void)webView:(WKWebView *)web decidePolicyForNavigationAction:(WKNavigationAction *)action
+    decisionHandler:(void (^)(WKNavigationActionPolicy))decide {
+    NSURL *url = action.request.URL;
+    if (action.targetFrame && !action.targetFrame.mainFrame) {
+        decide(WKNavigationActionPolicyAllow);
+        return;
+    }
+    if (action.shouldPerformDownload && [url.scheme isEqualToString:@"blob"]) {
+        decide(WKNavigationActionPolicyDownload);
+        return;
+    }
+    int route = hb_destination(url.scheme.lowercaseString.UTF8String ?: "",
+                               url.host.lowercaseString.UTF8String ?: "",
+                               url.port ? url.port.longLongValue : -1);
+    if (route == 1 && !url.user && !url.password) {
+        if (action.shouldPerformDownload) {
+            decide(WKNavigationActionPolicyDownload);
+        } else if (!action.targetFrame) {
+            decide(WKNavigationActionPolicyCancel);
+            [web loadRequest:action.request];
+        } else {
+            decide(WKNavigationActionPolicyAllow);
+        }
+        return;
+    }
+    decide(WKNavigationActionPolicyCancel);
+    if (route == 2 && action.navigationType == WKNavigationTypeLinkActivated)
+        [NSWorkspace.sharedWorkspace openURL:url];
+}
+
+- (void)webView:(WKWebView *)web decidePolicyForNavigationResponse:(WKNavigationResponse *)response
+    decisionHandler:(void (^)(WKNavigationResponsePolicy))decide {
+    NSHTTPURLResponse *http = (NSHTTPURLResponse *)response.response;
+    BOOL attachment = [http isKindOfClass:NSHTTPURLResponse.class] &&
+        [[http valueForHTTPHeaderField:@"Content-Disposition"].lowercaseString hasPrefix:@"attachment"];
+    decide(response.forMainFrame && (attachment || !response.canShowMIMEType)
+        ? WKNavigationResponsePolicyDownload : WKNavigationResponsePolicyAllow);
+}
+
+- (void)webView:(WKWebView *)web navigationAction:(WKNavigationAction *)action didBecomeDownload:(WKDownload *)download {
+    download.delegate = self;
+}
+
+- (void)webView:(WKWebView *)web navigationResponse:(WKNavigationResponse *)response didBecomeDownload:(WKDownload *)download {
+    download.delegate = self;
+}
+
+- (void)download:(WKDownload *)download decideDestinationUsingResponse:(NSURLResponse *)response
+    suggestedFilename:(NSString *)name completionHandler:(void (^)(NSURL *))done {
+    NSSavePanel *panel = NSSavePanel.savePanel;
+    panel.nameFieldStringValue = name.lastPathComponent;
+    [panel beginSheetModalForWindow:self.webView.window completionHandler:^(NSModalResponse result) {
+        done(result == NSModalResponseOK ? panel.URL : nil);
+    }];
+}
+
+- (void)download:(WKDownload *)download didFailWithError:(NSError *)error resumeData:(NSData *)data {
+    if (error.code != NSURLErrorCancelled) [NSApp presentError:error];
+}
+
+- (void)webView:(WKWebView *)web runOpenPanelWithParameters:(WKOpenPanelParameters *)options
+    initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSArray<NSURL *> *))done {
+    NSOpenPanel *panel = NSOpenPanel.openPanel;
+    panel.allowsMultipleSelection = options.allowsMultipleSelection;
+    panel.canChooseDirectories = options.allowsDirectories;
+    [panel beginSheetModalForWindow:web.window completionHandler:^(NSModalResponse result) {
+        done(result == NSModalResponseOK ? panel.URLs : nil);
+    }];
+}
+
+- (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    if (error.code == NSURLErrorCancelled || ([error.domain isEqualToString:@"WebKitErrorDomain"] && error.code == 102)) return;
+    if (getenv("HOMEBASE_SMOKE")) { NSLog(@"WebKit error %ld", (long)error.code); exit(1); }
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = NSLocalizedString(@"blood.offline", nil);
+    alert.informativeText = error.localizedDescription;
+    [alert addButtonWithTitle:NSLocalizedString(@"verbinding.opnieuw", nil)];
+    [alert addButtonWithTitle:NSLocalizedString(@"borden.annuleren", nil)];
+    [alert beginSheetModalForWindow:web.window completionHandler:^(NSModalResponse result) {
+        if (result == NSAlertFirstButtonReturn) [web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://homebase.dashboard-exit.com/"]]];
+    }];
+    [alert release];
+}
+
+- (void)webView:(WKWebView *)web didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    [self webView:web didFailProvisionalNavigation:navigation withError:error];
+}
+
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)web { [web reload]; }
+
+// Read-only smoke test of the packaged app, including a real AppKit menu action.
+- (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)navigation {
+    if (!getenv("HOMEBASE_SMOKE")) return;
+    NSMenu *view = [NSApp.mainMenu itemWithTitle:NSLocalizedString(@"blood.weergave", nil)].submenu;
+    [view performActionForItemAtIndex:[view indexOfItemWithTitle:NSLocalizedString(@"blood.groter", nil)]];
+    BOOL zoom = web.pageZoom > 1.09;
+    [view performActionForItemAtIndex:[view indexOfItemWithTitle:NSLocalizedString(@"blood.normaal", nil)]];
+    [web evaluateJavaScript:@"document.title.includes('Homebase') && !!document.querySelector('main button, main a')"
+          completionHandler:^(id loaded, NSError *error) {
+        BOOL ok = !error && [loaded boolValue] && [web.URL.host isEqualToString:@"homebase.dashboard-exit.com"]
+            && zoom && web.pageZoom == 1 && web.window.visible;
+        NSLog(@"Homebase Blood smoke: %@; host=%@ zoom=%d", ok ? @"OK" : @"FAILED", web.URL.host, zoom);
+        exit(ok ? 0 : 1);
+    }];
+}
+@end
