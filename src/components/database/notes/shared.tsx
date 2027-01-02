@@ -37,12 +37,6 @@ export function noteDate(iso: string, opties: { today?: string; inZin?: boolean 
   return formatDay(iso, { ...opties, tijd: "vandaag" });
 }
 
-export function bytesToB64(bytes: Uint8Array): string {
-  let s = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-
 export interface Stored {
   list?: string;
   /** Van vóór 1.30: één sortering voor alles (geldt nu nog voor notitielijsten zonder eigen keuze). */

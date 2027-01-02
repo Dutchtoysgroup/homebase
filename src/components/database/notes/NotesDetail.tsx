@@ -354,7 +354,8 @@ export function NotesDetail({ ui }: { ui: NotesUi }) {
                   userName={who.current.userName}
                   userId={who.current.userId}
                   compact
-                  onDocChange={(doc, local) => onDocChange(note.id, doc, local)}
+                  beginSave={ui.beginSave}
+                  onDocChange={(doc, local) => onDocChange(note.id, doc, local, note.editable)}
                   onReady={(focus, doc) => {
                     if (selected.source === "shared" || selected.sharedWith?.length) ui.updatePreview(note.id, doc);
                     focusEditor.current = focus;

@@ -30,7 +30,8 @@ import { rememberUndo, showUndoToast, undoAndTell, undoBatch, useUndoScope } fro
 import { must } from "@/lib/undo-steps";
 import { isUndoKey, undoStack, type UndoTarget } from "@/lib/undo-stack";
 import type { UndoStep } from "@/lib/undo-model";
-import { FRAGMENT, emptyDocSeed, seedEmptyDoc, seedNewLines } from "@/lib/yjs-text";
+import { fromB64, toB64 } from "@/lib/browser-base64";
+import { extractText, FRAGMENT, emptyDocSeed, seedEmptyDoc, seedNewLines } from "@/lib/yjs-text";
 import { createSaveQueue, type SaveState } from "@/lib/save-queue";
 import { t } from "@/lib/teksten";
 import { actieregels, heeftActie, kanTodoWorden, leesRegel, MAX_REGEL, type EditorRegel } from "@/lib/actieregel";
@@ -119,13 +120,6 @@ renderers.work = (props) => <WorkBlockView {...props} />;
 
 // --- Hulpfuncties -------------------------------------------------------------------------
 
-const toB64 = (bytes: Uint8Array) => {
-  let s = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-};
-const fromB64 = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-
 const COLORS = ["#4f7414", "#f68d2e", "#2f7fb5", "#8a4fb5", "#b5422f", "#2f9e8f"];
 const colorFor = (name: string) => COLORS[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
 
@@ -137,6 +131,13 @@ const REMOTE = "server";
 const unsavedKey = (pageId: string) => `hb-unsaved:${pageId}`;
 
 
+// Houd de bewerking van Yjs-documenten bij de editor. Daardoor hoeft de lijst
+// de editorcode pas te laden zodra iemand echt een notitie opent.
+export interface EditorDocument {
+  state: () => Uint8Array;
+  text: () => string;
+}
+
 export interface PageEditorProps {
   pageId: string;
   initialState: string | null;
@@ -146,15 +147,17 @@ export interface PageEditorProps {
   userId: string;
   /** Rustige weergave (notities): geen blokgrepen en geen "Opgeslagen", wel meldingen als opslaan mislukt. */
   compact?: boolean;
+  /** Houd de lokale tekst vast totdat alle wijzigingen van deze editor zijn opgeslagen. */
+  beginSave?: (id: string) => () => void;
   /** Na elke wijziging (eigen of van anderen); `local` = door jezelf getypt. Voor de live notitielijst. */
-  onDocChange?: (doc: Y.Doc, local: boolean) => void;
+  onDocChange?: (doc: EditorDocument, local: boolean) => void;
   /** Alleen op een lege pagina: wat er nodig is om sjablonen voor te stellen (Labs: sjablonen). */
   legePagina?: LegePagina;
   /** De editor is klaar om te focussen en het voorbeeld in de lijst bij te werken. */
-  onReady?: (focus: () => void, doc: Y.Doc) => void;
+  onReady?: (focus: () => void, doc: EditorDocument) => void;
 }
 
-export default function PageEditor({ pageId, initialState, initialUpdatedAt, editable, userName, userId, compact, onDocChange, onReady, legePagina: nuLeeg }: PageEditorProps) {
+export default function PageEditor({ pageId, initialState, initialUpdatedAt, editable, userName, userId, compact, beginSave, onDocChange, onReady, legePagina: nuLeeg }: PageEditorProps) {
   const dark = useIsDark();
   const router = useRouter();
   editorUser.id = userId;
@@ -224,18 +227,22 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
   }, [doc, editor]);
 
   // Wijzigingen doorgeven (notitielijst), en laten weten dat de editor klaar is.
+  const documentView = useMemo<EditorDocument>(() => ({
+    state: () => Y.encodeStateAsUpdate(doc),
+    text: () => extractText(doc),
+  }), [doc]);
   const changeRef = useRef(onDocChange);
   changeRef.current = onDocChange;
   useEffect(() => {
-    const onAny = (_u: Uint8Array, origin: unknown) => changeRef.current?.(doc, origin !== REMOTE);
+    const onAny = (_u: Uint8Array, origin: unknown) => changeRef.current?.(documentView, origin !== REMOTE);
     doc.on("update", onAny);
     return () => doc.off("update", onAny);
-  }, [doc]);
+  }, [doc, documentView]);
   const readyRef = useRef(onReady);
   readyRef.current = onReady;
   useEffect(() => {
-    readyRef.current?.(() => editor.focus(), doc);
-  }, [editor, doc]);
+    readyRef.current?.(() => editor.focus(), documentView);
+  }, [editor, documentView]);
   // Enter in de paginatitel (PB-2): de cursor aan het begin van de inhoud.
   useEffect(() => {
     if (!editable) return;
@@ -265,10 +272,18 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
     // Het document was leeg en kreeg de vaste beginstand (zie emptyDocSeed): die gaat mee met de eerste keer opslaan.
     let seedUnsent = seeded;
     const withSeed = (batch: Uint8Array[]) => (seedUnsent ? [emptyDocSeed(), ...batch] : batch);
+    let release: (() => void) | undefined;
     const q = createSaveQueue<Uint8Array>({
       delayMs: SAVE_DELAY_MS,
       retryMs: 5000,
-      onState: setSaveState,
+      onState: (state) => {
+        if (state === "bezig") release ??= beginSave?.(pageId);
+        if (state === "opgeslagen") {
+          release?.();
+          release = undefined;
+        }
+        setSaveState(state);
+      },
       send: async (batch) => {
         await pushDocUpdate(pageId, toB64(Y.mergeUpdates(withSeed(batch))));
         seedUnsent = false;
@@ -337,14 +352,20 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
     // 15 s. Dat blijft binnen het venster waarin anderen zien dat je de pagina open hebt (20 s op de server).
     let stopped = false;
     let delay = POLL_MS;
+    let fetching = false;
+    let invalidated = false;
+    let lastPull = -Infinity;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const schedule = () => {
       clearTimeout(timer);
-      if (!stopped) timer = setTimeout(pull, delay);
+      if (!stopped && document.visibilityState === "visible") timer = setTimeout(pull, delay);
     };
     const pull = async () => {
-      if (stopped) return;
-      if (document.visibilityState !== "visible") return schedule();
+      if (stopped || fetching || document.visibilityState !== "visible") return;
+      clearTimeout(timer);
+      fetching = true;
+      invalidated = false;
+      lastPull = Date.now();
       try {
         const res = await pullDocUpdates(
           pageId,
@@ -354,25 +375,34 @@ export default function PageEditor({ pageId, initialState, initialUpdatedAt, edi
         );
         if (stopped) return;
         if (res.update) Y.applyUpdate(doc, fromB64(res.update), REMOTE);
-        if (res.updatedAt) knownUpdatedAt = res.updatedAt;
-        setOthers(res.others);
+        if (res.updatedAt && !invalidated) knownUpdatedAt = res.updatedAt;
+        setOthers(prev => prev.length === res.others.length &&
+          prev.every((p, i) => p.name === res.others[i]!.name && p.editing === res.others[i]!.editing)
+          ? prev : res.others);
         const busy = res.others.length > 0 || Boolean(res.update) || Date.now() - lastLocalEdit.current < 60_000;
         delay = busy ? POLL_MS : Math.min(Math.round(delay * 1.5), POLL_MAX_MS);
       } catch (e) {
         if (isNewVersionError(e) && reloadForNewVersion()) return;
         delay = Math.min(delay * 2, POLL_MAX_MS); // volgende keer opnieuw, iets later
       }
-      schedule();
+      fetching = false;
+      // Een wijziging tijdens het ophalen niet kwijtraken. Lees één keer na.
+      if (invalidated) void pull();
+      else schedule();
     };
     const wake = () => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible") return clearTimeout(timer);
+      if (fetching) return;
       delay = POLL_MS;
-      void pull();
+      // focus en visibilitychange komen vaak samen.
+      if (!invalidated && Date.now() - lastPull < 1000) schedule();
+      else void pull();
     };
     // De server zette iets in deze pagina (bijvoorbeeld een koppeling, #37): meteen ophalen.
     const poke = (e: Event) => {
       if ((e as CustomEvent<string>).detail !== pageId) return;
       knownUpdatedAt = null;
+      invalidated = true;
       wake();
     };
     document.addEventListener("visibilitychange", wake);
