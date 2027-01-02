@@ -15,7 +15,7 @@ import { OudeLoginTekst } from "@/components/OudeLoginTekst";
 import { oudeLoginActief, oudeLoginDatum, oudeRouteOpen } from "@/lib/oude-login";
 import { t } from "@/lib/teksten";
 
-export const metadata = { title: "Inloggen" };
+export const metadata = { title: t("login.titel") };
 
 const errors: Record<string, string> = {
   uitgezet: "Je account staat uit. Vraag een beheerder om het weer aan te zetten.",
@@ -80,11 +80,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <HomebaseMark size={72} animated />
           <div>
             <h1>Homebase</h1>
-            <div className="muted">van EXIT Toys</div>
+            <div className="muted">{t("login.van")}</div>
           </div>
         </div>
         <p className="muted" style={{ margin: "4px 0 0" }}>
-          Plannen, notuleren en ideeën uitwerken. {entraEnabled ? "Log in met je Microsoft-account van EXIT." : "Log in met je account van het EXIT-dashboard."}
+          {t("login.uitleg")} {entraEnabled ? t("login.metMicrosoft") : "Log in met je account van het EXIT-dashboard."}
         </p>
         {error && <div className="banner error" role="alert">{error}</div>}
         {oudeLogin && (

@@ -19,7 +19,7 @@ Get-VerifiedArchive 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webvie
 $env:PATH = "$PWD\out\blood\bin;$env:ProgramFiles\LLVM\bin;$env:PATH"
 $env:BLOOD_CPU = 'x86-64'
 blood --version
-node --import tsx prepare.mjs windows
+node --import tsx prepare.mjs
 
 # Link the WebView2 loader into the executable. No .NET host, loader DLL or
 # external runtime files should be needed beside the system's Edge runtime.

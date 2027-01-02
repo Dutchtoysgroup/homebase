@@ -28,7 +28,6 @@ for (const bestand of ["package.json", "desktop/package.json", "package-lock.jso
 // Homebase Blood (Mac, Windows en web) heeft altijd dezelfde versie.
 for (const [bestand, patroon] of [
   ["desktop-blood/package.blood", /(\bversion: ")\d+\.\d+\.\d+(?=")/],
-  ["blood-beta/package.blood", /(\bversion: ")\d+\.\d+\.\d+(?=")/],
   ["blood-beta/windows/package.blood", /(\bversion: ")\d+\.\d+\.\d+(?=")/],
   ["desktop-blood/Info.plist", /(<key>CFBundleShortVersionString<\/key>\s*<string>)[^<]+/],
   ["desktop-blood/Info.plist", /(<key>CFBundleVersion<\/key>\s*<string>)[^<]+/],

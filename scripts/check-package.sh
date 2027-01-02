@@ -66,9 +66,9 @@ check=$(cd "$(dirname "$0")" && pwd)/check-static.mjs
 server=$!
 for _ in $(seq 1 50); do
   kill -0 "$server" 2>/dev/null || { tail -20 "$tmp/server.log"; exit 1; }
-  if curl -fs --max-time 2 -o /dev/null "http://127.0.0.1:$port/blood"; then break; fi
+  if curl -fs --max-time 2 -o /dev/null "http://127.0.0.1:$port/login/licht"; then break; fi
   sleep 0.2
 done
-curl -fs --max-time 4 -o /dev/null "http://127.0.0.1:$port/blood" || { tail -20 "$tmp/server.log"; exit 1; }
+curl -fs --max-time 4 -o /dev/null "http://127.0.0.1:$port/login/licht" || { tail -20 "$tmp/server.log"; exit 1; }
 (cd "$tmp" && node "$check" "$port")
 exit $fout

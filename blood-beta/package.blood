@@ -1,7 +1,0 @@
-Package {
-    name: "homebase"
-    version: "0.2.0"
-    ffi: Ffi {
-        symbols: ["hb_zoom", "hb_path"]
-    }
-}

@@ -8,11 +8,11 @@
     "node": ">=22"
   },
   "scripts": {
-    "blood:ui": "node --import tsx scripts/build-blood.tsx",
-    "predev": "npm run blood:ui",
-    "prebuild": "npm run blood:ui",
-    "pretest": "npm run blood:ui",
-    "pretypecheck": "npm run blood:ui",
+    "login:ui": "node --import tsx scripts/build-login.tsx",
+    "predev": "npm run login:ui",
+    "prebuild": "npm run login:ui",
+    "pretest": "npm run login:ui",
+    "pretypecheck": "npm run login:ui",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",

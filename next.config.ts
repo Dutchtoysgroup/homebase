@@ -34,6 +34,8 @@ const nextConfig: NextConfig = {
       { source: "/api-sleutels", destination: "/instellingen/api", permanent: true },
       { source: "/beheer/import", destination: "/instellingen/importeren", permanent: true },
       { source: "/beheer", destination: "/instellingen/beheer", permanent: true },
+      // De webbèta van Homebase Blood is nu de gewone Homebase; oude links en geïnstalleerde web-apps blijven werken.
+      { source: "/blood", destination: "/", permanent: false },
     ];
   },
   compiler: { runAfterProductionCompile: compressStatic },
@@ -52,17 +54,13 @@ const nextConfig: NextConfig = {
         { source: compressed, headers: [{ key: "Content-Encoding", value: "br" }] },
       ] : []),
       { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache" }] },
-      // The toolbar requests a content-versioned module and verifies its full
-      // SHA-256 integrity before instantiation. Unversioned URLs still revalidate.
+      // De lettertypen van de inlogpagina hebben een versie in het adres (scripts/build-login.tsx).
       {
-        source: "/blood/homebase.wasm",
+        source: "/fonts/:asset(.*[.]woff2)",
         has: [{ type: "query", key: "v", value: ".+" }],
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
       },
-      {
-        source: "/blood/:asset(icon-.*[.]png|changa-one-latin[.]woff2)",
-        headers: [{ key: "Cache-Control", value: "public, max-age=86400" }],
-      },
+      { source: "/blood/:asset(icon-.*[.]png)", headers: [{ key: "Cache-Control", value: "public, max-age=86400" }] },
     ];
   },
   // De Notion-import zet blokken op de server om met BlockNote; die pakketten (en jsdom) laden we als gewone

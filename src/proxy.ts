@@ -1,5 +1,6 @@
 import NextAuth, { type NextAuthRequest } from "next-auth";
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
+import { lichteLogin } from "@/lib/licht-login";
 import { sessionConfig } from "@/lib/session-config";
 
 /**
@@ -29,7 +30,10 @@ const SESSIECOOKIE = /^(__Secure-)?authjs\.session-token(\.\d+)?$/;
 
 export default async function proxy(req: NextRequest, ev: NextFetchEvent) {
   if (req.method !== "GET") return;
-  if (!req.cookies.getAll().some((c) => SESSIECOOKIE.test(c.name))) return; // niet ingelogd: niets te verlengen
+  if (!req.cookies.getAll().some((c) => SESSIECOOKIE.test(c.name))) {
+    // Niet ingelogd: niets te verlengen. De inlogpagina is dan een vast document zonder React (src/app/login/licht).
+    return lichteLogin(req.nextUrl, req.headers) ? NextResponse.rewrite(new URL("/login/licht", req.url)) : undefined;
+  }
   const res = await verlengen(req, ev);
   // Alleen de sessiecookie doorgeven; NextAuth zet hier ook csrf- en callback-cookies die we niet nodig hebben.
   const uit = NextResponse.next();
@@ -44,6 +48,6 @@ export const config = {
     // Niet voor bestanden en niet voor de paden waar in- of uitgelogd wordt (die zetten zelf de cookie). Ook niet voor
     // uploads (api/files, api/import): Next.js buffert de body voor de proxy tot 10 MB, en een grotere upload kwam
     // daardoor kapot aan (een bijlage van 12 MB gaf een serverfout, terwijl 25 MB mag).
-    "/((?!_next/static|_next/image|icon.svg|favicon.ico|sw.js|manifest.webmanifest|icons/|blood/(?:icon-|homebase[.]wasm|app[.]webmanifest|changa-one-)|apple-icon|api/auth|api/files|api/import|auth/|desktop/login|agenda/|api/v1|api/mcp|mcp|oauth).*)",
+    "/((?!_next/static|_next/image|icon.svg|favicon.ico|sw.js|manifest.webmanifest|icons/|blood/icon-|fonts/|apple-icon|api/auth|api/files|api/import|auth/|desktop/login|agenda/|api/v1|api/mcp|mcp|oauth).*)",
   ],
 };
