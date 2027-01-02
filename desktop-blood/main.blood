@@ -42,7 +42,7 @@ priv extern service Mac {
     @objc("makeKeyAndOrderFront:") fn show(window: Obj, sender: Option<Obj>)
     @objc("makeFirstResponder:") fn focus(window: Obj, view: Obj) -> bool
     @objc_class("WKWebView") fn webviews() -> Obj
-    @objc_class("WKWebViewConfiguration") fn configurations() -> Obj
+    @objc_class("HBConfiguration") fn configurations() -> Obj
     @objc("objectForInfoDictionaryKey:") fn info(bundle: Obj, key: Obj) -> Obj
     @objc("stringByAppendingString:") fn append(text: Obj, suffix: Obj) -> Obj
     @objc("setApplicationNameForUserAgent:") fn app_name(config: Obj, name: Obj)

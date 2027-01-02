@@ -1,33 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Apple, Download, ExternalLink, Monitor, RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { ExternalLink, Monitor, RefreshCw } from "lucide-react";
+import { BloodDownload } from "@/components/BloodDownload";
+import { t } from "@/lib/teksten";
 import type { DesktopRelease } from "@/lib/desktop";
 import { desktop, desktopVersionFromUA, type UpdateState } from "@/lib/desktop-client";
 import { compareVersions } from "@/lib/semver";
 
-type Os = "mac" | "windows" | "other";
-
-function detectOs(): Os {
-  const p = `${navigator.platform} ${navigator.userAgent}`.toLowerCase();
-  if (p.includes("mac")) return "mac";
-  if (p.includes("win")) return "windows";
-  return "other";
-}
-
-const LABEL: Record<Exclude<Os, "other">, string> = { mac: "macOS", windows: "Windows" };
-const NOTE: Record<Exclude<Os, "other">, string> = {
-  mac: "macOS 12 of nieuwer, Apple-chip en Intel. Open het bestand en sleep Homebase naar Apps.",
-  windows: "Windows 10 of 11 (64-bit). Open het bestand; Homebase installeert zich en start meteen.",
-};
-
 export function DownloadButtons({ release }: { release: DesktopRelease }) {
-  const [os, setOs] = useState<Os>("other");
   const [inApp, setInApp] = useState<string | null>(null);
   const [state, setState] = useState<UpdateState | null>(null);
   useEffect(() => {
-    setOs(detectOs());
-    setInApp(desktopVersionFromUA());
+    // In de Electron-app bied je Homebase Blood aan; alleen Blood laat hier de eigen versie zien.
+    if (/HomebaseBlood\//.test(navigator.userAgent)) setInApp(desktopVersionFromUA());
   }, []);
 
   if (inApp) {
@@ -53,37 +40,20 @@ export function DownloadButtons({ release }: { release: DesktopRelease }) {
     );
   }
 
-  if (!release.version) {
-    return <div className="empty-state">De app is nog niet uitgebracht. Kom later terug.</div>;
-  }
-
-  const primary: Exclude<Os, "other"> = os === "windows" ? "windows" : "mac";
-  const other: Exclude<Os, "other"> = primary === "mac" ? "windows" : "mac";
-  const Icon = primary === "mac" ? Apple : Monitor;
   return (
-    <>
-      <section className="download-card">
-        <Icon aria-hidden className="download-icon" />
-        <div>
-          <h2>Homebase voor {LABEL[primary]}</h2>
-          <p className="muted">{NOTE[primary]}</p>
-          {release.available[primary] ? (
-            <a className="btn primary" href={release.downloads[primary]}><Download aria-hidden /> Downloaden voor {LABEL[primary]}</a>
-          ) : (
-            <p className="muted">Deze versie wordt nog gebouwd; probeer het over een paar minuten opnieuw.</p>
-          )}
-          <p className="muted download-meta">
-            Versie {release.version}
-            {release.publishedAt && <> · {new Date(release.publishedAt).toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" })}</>}
-            {" · "}<a href={release.notesUrl} target="_blank" rel="noopener noreferrer">Wat is er nieuw <ExternalLink aria-hidden className="inline-icon" /></a>
-          </p>
-        </div>
-      </section>
-      {release.available[other] && (
-        <p className="muted">
-          Op {LABEL[other]}? <a href={release.downloads[other]}>Download voor {LABEL[other]}</a>.
+    <section className="download-card">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/blood/icon-192.png" alt="" width={56} height={56} />
+      <div>
+        <h2>{t("blood.naam")}</h2>
+        <BloodDownload release={release} />
+        <p className="muted download-meta">
+          {release.version && <>Versie {release.version}</>}
+          {release.publishedAt && <> · {new Date(release.publishedAt).toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" })}</>}
+          {" · "}<a href={release.notesUrl} target="_blank" rel="noopener noreferrer">Wat is er nieuw <ExternalLink aria-hidden className="inline-icon" /></a>
+          {" · "}<Link href="/upgrade">{t("download.waarom")}</Link>
         </p>
-      )}
-    </>
+      </div>
+    </section>
   );
 }

@@ -4380,3 +4380,9 @@ h1.mb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mb-calendar .calblock-sources { grid-template-columns: minmax(0, 1fr); }
 .calblock-source .filter-row { flex-wrap: wrap; }
 .calblock-source .filter-row > select, .calblock-source .filter-row > .pop-input { flex: 1 1 110px; width: auto; }
+
+/* Overstappen op Homebase Blood: balk boven de werkplek en de downloadkaart. */
+.upgrade-balk { --primary: light-dark(#b91332, #ff8193); --primary-foreground: light-dark(#fff, #240509); }
+.upgrade-balk img, .download-card > img { flex: none; }
+.blood-download p { margin: 8px 0 0; }
+@media (max-width: 640px) { .upgrade-balk { flex-wrap: wrap; } .upgrade-balk .grow { flex-basis: 60%; } }

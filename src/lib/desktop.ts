@@ -1,14 +1,14 @@
 import "server-only";
 
 /**
- * Desktop-apps (Windows en macOS, map desktop/): welke versie de nieuwste is en waar je hem downloadt.
+ * Homebase Blood (macOS: desktop-blood/, Windows: blood-beta/windows/): welke versie de nieuwste is en waar je hem downloadt.
  * De bron is de nieuwste GitHub Release van Dutchtoysgroup/homebase (openbaar), tien minuten gecachet. Zo meldt de
  * web-app pas een nieuwe versie als die echt te downloaden is, en niet al zodra de web-app is uitgerold.
  */
 export const RELEASES = "https://github.com/Dutchtoysgroup/homebase/releases";
 export const DOWNLOADS = {
-  mac: `${RELEASES}/latest/download/Homebase-macOS.dmg`,
-  windows: `${RELEASES}/latest/download/Homebase-Windows-Setup.exe`,
+  mac: `${RELEASES}/latest/download/Homebase-Blood-macOS-arm64.dmg`,
+  windows: `${RELEASES}/latest/download/Homebase-Blood-Windows-x64-Setup.exe`,
 } as const;
 
 export interface DesktopRelease {
@@ -37,7 +37,7 @@ export async function latestDesktopRelease(): Promise<DesktopRelease> {
       publishedAt: r.published_at ?? null,
       notesUrl: r.html_url ?? RELEASES,
       downloads: DOWNLOADS,
-      available: { mac: names.has("Homebase-macOS.dmg"), windows: names.has("Homebase-Windows-Setup.exe") },
+      available: { mac: names.has("Homebase-Blood-macOS-arm64.dmg"), windows: names.has("Homebase-Blood-Windows-x64-Setup.exe") },
       versions: await releaseVersions(),
     };
   } catch {

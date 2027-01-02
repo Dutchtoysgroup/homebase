@@ -13,6 +13,16 @@ extern double hb_zoom(double, int64_t);
 @property(nonatomic, retain) NSEvent *pressed;
 @end
 
+// The smoke test starts without a session, so it never touches anyone's account.
+@interface HBConfiguration : WKWebViewConfiguration
+@end
+@implementation HBConfiguration
+- (instancetype)init {
+    if ((self = [super init]) && getenv("HOMEBASE_SMOKE")) self.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
+    return self;
+}
+@end
+
 @implementation HBWindow
 - (BOOL)isDragPoint:(NSPoint)point {
     if (self.styleMask & NSWindowStyleMaskFullScreen) return NO;
@@ -666,18 +676,30 @@ static OSStatus hotkeyPressed(EventHandlerCallRef next, EventRef event, void *de
     if (web == self.webView && self.loginReply && [web.URL.host isEqual:HBHost] && ![web.URL.path hasPrefix:@"/desktop/"])
         [self finishLogin:![web.URL.path hasPrefix:@"/login"]];
     if (!getenv("HOMEBASE_SMOKE")) return;
+    // The site may still forward to the sign-in page. That navigation ends this check and starts a new one.
+    static NSUInteger round = 0;
+    const NSUInteger current = ++round;
+    if (current == 1) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 25 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        NSLog(@"Homebase Blood smoke: FAILED; timeout at %@", web.URL.path);
+        exit(1);
+    });
     NSMenu *view = [NSApp.mainMenu itemWithTitle:T(@"blood.weergave")].submenu;
     [view performActionForItemAtIndex:[view indexOfItemWithTitle:T(@"blood.groter")]];
     BOOL zoom = web.pageZoom > 1.09;
     [view performActionForItemAtIndex:[view indexOfItemWithTitle:T(@"blood.normaal")]];
-    [web evaluateJavaScript:
-        @"window.addEventListener('homebase:blood-go',e=>{"
-         "e.stopImmediatePropagation();e.preventDefault();window.bloodMenu=e.detail},{capture:true,once:true});"
-         "const app=window.homebaseDesktop;"
+    [web callAsyncJavaScript:
+        @"const ready=()=>{const app=window.homebaseDesktop;return "
          "/HomebaseBlood\\/[0-9.]+ \\(darwin\\)/.test(navigator.userAgent) && !navigator.userAgent.includes('HomebaseDesktop/') && "
          "app?.platform==='darwin' && /^[0-9.]+$/.test(app.version) && typeof window.hbNative==='function' && "
-         "document.title.includes('Homebase') && !!document.querySelector('main button, main a')"
+         "document.title.includes('Homebase') && !!document.querySelector('main button, main a')};"
+         "for(let i=0;i<50&&!ready();i++)await new Promise(r=>setTimeout(r,200));"
+         "await new Promise(r=>setTimeout(r,500));"
+         "window.addEventListener('homebase:blood-go',e=>{"
+         "e.stopImmediatePropagation();e.preventDefault();window.bloodMenu=e.detail},{capture:true,once:true});"
+         "return ready()"
+         arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld
           completionHandler:^(id loaded, NSError *error) {
+        if (current != round) return;
         HBWindow *window = (HBWindow *)web.window;
         CGFloat height = NSHeight(web.bounds);
         BOOL chrome = window.titleVisibility == NSWindowTitleHidden && window.titlebarAppearsTransparent
@@ -691,14 +713,14 @@ static OSStatus hotkeyPressed(EventHandlerCallRef next, EventRef event, void *de
         }
         BOOL ok = chrome && !error && [loaded boolValue] && [web.URL.host isEqualToString:@"homebase.dashboard-exit.com"]
             && zoom && web.pageZoom == 1 && web.window.visible;
-        NSLog(@"Homebase Blood smoke: %@; host=%@ zoom=%d", ok ? @"OK" : @"FAILED", web.URL.host, zoom);
+        NSLog(@"Homebase Blood smoke: %@; host=%@ zoom=%d chrome=%d page=%d visible=%d error=%@", ok ? @"OK" : @"FAILED", web.URL.host, zoom, chrome, [loaded boolValue], web.window.visible, error.localizedDescription);
         if (!ok) exit(1);
         NSMenu *go = [NSApp.mainMenu itemWithTitle:T(@"blood.ga")].submenu;
         [go performActionForItemAtIndex:[go indexOfItemWithTitle:T(@"focus.titel")]];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
             [web evaluateJavaScript:@"window.bloodMenu" completionHandler:^(id path, NSError *failed) {
                 BOOL done = [path isEqual:@"/focus"] && self.tray.button.image.size.width == 18 && self.tray.menu.numberOfItems > 5;
-                NSLog(@"Homebase Blood menu: %@", done ? @"OK" : @"FAILED");
+                NSLog(@"Homebase Blood menu: %@; path=%@ icon=%.0f items=%ld error=%@", done ? @"OK" : @"FAILED", path, self.tray.button.image.size.width, (long)self.tray.menu.numberOfItems, failed.localizedDescription);
                 exit(done ? 0 : 1);
             }];
         });

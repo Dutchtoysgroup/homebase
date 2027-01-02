@@ -6,6 +6,12 @@ on:
         description: Compare against the original Windows beta while its CI artifact is available
         type: boolean
         default: false
+  # Also called by desktop.yml, which puts the files in the release.
+  workflow_call:
+    inputs:
+      benchmark:
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read

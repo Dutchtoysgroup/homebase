@@ -279,7 +279,7 @@ flowchart LR
 | Editor | BlockNote op Yjs |
 | Database | PostgreSQL met Drizzle ORM |
 | Inloggen | Auth.js met Microsoft Entra; lokaal een testlogin |
-| Desktop | Electron, laadt de live web-app |
+| Desktop | Homebase Blood ([macOS](desktop-blood/README.md), [Windows](blood-beta/README.md)), laadt de live web-app; de oude Electron-app gaat nog even mee |
 | Hosting | Azure App Service en Blob Storage ([`infra/main.bicep`](infra/main.bicep)) |
 
 ### Samen bewerken
@@ -369,7 +369,8 @@ Een nieuwe functie krijgt ook een tool in [`src/lib/api/tools.ts`](src/lib/api/t
 | Document | Waarover |
 |---|---|
 | [`AGENTS.md`](AGENTS.md) | Werkafspraken, waaronder: de desktop-apps gaan altijd mee met de web-versie |
-| [`desktop/README.md`](desktop/README.md) | De apps voor macOS en Windows |
+| [`desktop-blood/README.md`](desktop-blood/README.md) en [`blood-beta/README.md`](blood-beta/README.md) | Homebase Blood voor macOS en Windows |
+| [`desktop/README.md`](desktop/README.md) | De oude Electron-app |
 | [`docs/licenties.md`](docs/licenties.md) | Licenties van gebruikte onderdelen |
 
 ## Veiligheid en licenties

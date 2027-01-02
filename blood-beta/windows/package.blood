@@ -1,6 +1,6 @@
 Package {
     name: "homebase"
-    version: "0.2.0"
+    version: "1.80.0"
     entry: "homebase.main"
     windows: Windows {
         product: "Homebase Blood"

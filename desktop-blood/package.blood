@@ -1,6 +1,6 @@
 Package {
     name: "homebase"
-    version: "0.2.1"
+    version: "1.80.0"
     entry: "homebase.main"
     ffi: Ffi {
         symbols: [
@@ -13,7 +13,7 @@ Package {
             "setApplicationNameForUserAgent:", "objectForInfoDictionaryKey:", "stringByAppendingString:",
             "setReleasedWhenClosed:", "setContentView:",
             "center", "setFrameAutosaveName:", "makeKeyAndOrderFront:", "makeFirstResponder:",
-            "WKWebView", "WKWebViewConfiguration", "initWithFrame:configuration:", "setAllowsBackForwardNavigationGestures:",
+            "WKWebView", "HBConfiguration", "initWithFrame:configuration:", "setAllowsBackForwardNavigationGestures:",
             "setKeyEquivalentModifierMask:", "loadRequest:", "NSURL",
             "URLWithString:", "NSURLRequest", "requestWithURL:", "NSMenu",
             "initWithTitle:", "addItemWithTitle:action:keyEquivalent:", "setSubmenu:", "setTarget:",

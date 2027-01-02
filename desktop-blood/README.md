@@ -1,16 +1,15 @@
 # Homebase Blood voor macOS
 
-Experimentele Mac-app voor Apple Silicon vanaf macOS 15. Het rode icoon en de eigen
-bundle-ID houden de app en de inlogsessie gescheiden van de gewone Homebase-app.
-De app opent dezelfde online werkplek. Wijzigingen daarin zijn dus ook zichtbaar in de andere apps.
+De Mac-app van Homebase, voor Apple Silicon vanaf macOS 15. De opvolger van de Electron-app in `desktop/`, met een
+rood icoon en een eigen bundle-ID. De app opent dezelfde online werkplek.
 
-Blood beheert het venster, de menu’s, navigatieregels en zoom. De Objective-C-koppeling in
-`bridge.m` verwerkt callbacks van AppKit en WebKit, waaronder het kiezen van bestanden en downloads.
-De werkplek loopt door achter de standaard vensterknoppen. Sleep naast die knoppen om het
-venster te verplaatsen. WebKit geeft zijn eigen productnaam en versie door aan Homebase,
-zodat de app de downloadlink weglaat zonder de Electron-updater of browserlogin te activeren.
-Inloggen gaat in het venster. Deze versie gebruikt geen Electron en heeft geen automatische
-desktopupdates, globale sneltoets, menubalktimer of native meldingen.
+Blood beheert het venster, de menu’s, navigatieregels en zoom. De Objective-C-koppeling doet de rest:
+
+- `bridge.m`: het venster, WebKit, meldingen, het menubalk-icoon met de focus-timer, de globale sneltoets en extra vensters;
+- `login.m`: inloggen via de gewone browser (`src/lib/desktop-login.ts`);
+- `update.m`: automatische updates uit `Homebase-Blood.json` in de nieuwste release. Alleen een nieuwere versie met het
+  juiste controlegetal en onze handtekening wordt geïnstalleerd;
+- `bridge.ts`: geeft de pagina `window.homebaseDesktop`, met dezelfde functies als de Electron-app. Windows gebruikt hem ook.
 
 ## Bouwen
 
@@ -28,9 +27,11 @@ De build controleert de Blood-code en maakt een lokaal ondertekende app, zip en 
 `out/`. De rooktest opent de live site zonder in te loggen, controleert het venster en de
 zoomacties en sluit de app. De lokale testbuild heeft een ad-hoc-handtekening.
 
-De handmatige workflow **Homebase Blood macOS** gebruikt op `main` het Developer ID
+De workflow **Desktop** roept bij elke nieuwe versie **Homebase Blood macOS** aan. Die gebruikt op `main` het Developer ID
 in de bestaande GitHub-secrets. Hij ondertekent en notariseert de app en de schijfkopie,
 hecht beide tickets aan en controleert ze met Gatekeeper. De zip bevat dezelfde app.
 De workflow attesteert de herkomst van de twee pakketten. Controleer een download met
 `gh attestation verify <bestand> --repo Dutchtoysgroup/homebase`.
-Deze bèta staat los van de gewone web- en desktopreleases.
+
+Het bijwerken lokaal testen kan met `HOMEBASE_UPDATE_BASE=http://localhost:<poort>`: een map met
+`latest/download/Homebase-Blood.json` en `download/v<versie>/Homebase-Blood-macOS-arm64.zip`.

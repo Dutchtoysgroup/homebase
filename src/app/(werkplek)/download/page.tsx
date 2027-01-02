@@ -1,7 +1,8 @@
 import { latestDesktopRelease } from "@/lib/desktop";
+import { t } from "@/lib/teksten";
 import { DownloadButtons } from "./DownloadButtons";
 
-export const metadata = { title: "App downloaden" };
+export const metadata = { title: t("download.titel") };
 export const revalidate = 600;
 
 export default async function DownloadPage() {
@@ -9,11 +10,8 @@ export default async function DownloadPage() {
   return (
     <article className="page page-plain">
       <header className="page-head">
-        <h1>Homebase als app</h1>
-        <p className="muted">
-          Homebase in een eigen venster, met een eigen icoon in je Dock of taakbalk. Je werkt in dezelfde Homebase als in de browser;
-          de app werkt zichzelf bij. Inloggen gaat via je browser: ben je daar al ingelogd, dan ben je met één klik binnen.
-        </p>
+        <h1>{t("download.kop")}</h1>
+        <p className="muted">{t("download.intro")}</p>
       </header>
       <DownloadButtons release={release} />
     </article>

@@ -1,13 +1,14 @@
 # Homebase: werkafspraken voor wie (of wat) hier code schrijft
 
-Homebase is de werkplek van EXIT Toys voor plannen, notuleren en ideeën uitwerken. Er zijn drie vormen, en ze horen
+Homebase is de werkplek van EXIT Toys voor plannen, notuleren en ideeën uitwerken. Er zijn vier vormen, en ze horen
 altijd bij elkaar:
 
 | Vorm | Waar | Bijgewerkt door |
 |---|---|---|
 | Web-app (Next.js) | `src/`, live op https://homebase.dashboard-exit.com | workflow **Uitrollen** bij elke push naar `main` |
-| macOS-app (Electron) | `desktop/` | workflow **Desktop** bij elke nieuwe versie, daarna automatische update |
-| Windows-app (Electron) | `desktop/` | idem |
+| Homebase Blood voor macOS | `desktop-blood/` | workflow **Desktop** bij elke nieuwe versie, daarna automatische update |
+| Homebase Blood voor Windows | `blood-beta/windows/` | idem |
+| Electron-app (oud, macOS en Windows) | `desktop/` | idem, tot iedereen over is op Blood |
 
 Lees ook `README.md` (lokaal starten, opbouw) en `docs/azure-setup.md` (Azure, inloggen, API en MCP).
 
@@ -17,25 +18,26 @@ Een wijziging aan de web-versie is pas af als de desktop-apps dezelfde versie kr
 
 1. **Elke gebruikersgerichte wijziging aan de web-app verhoogt de versie**, met `npm run release -- patch` (bugfix
    of kleine verbetering, de standaard) of `npm run release -- minor` (nieuwe functie). `major` alleen op verzoek.
-   Dat script zet `package.json` en `desktop/package.json` (plus beide lockfiles) op dezelfde versie. Pas de versie
+   Dat script zet `package.json`, `desktop/package.json` (plus beide lockfiles) en de Blood-apps op dezelfde versie. Pas de versie
    nooit in één van de twee met de hand aan: de Controle-workflow faalt als ze verschillen.
 2. Commit en push naar `main`. Dan gebeurt de rest vanzelf:
    - **Uitrollen** zet de web-app op Azure;
-   - **Desktop** bouwt de macOS-app (universeel, gesigneerd en genotariseerd) en de Windows-installer, en zet ze in
-     GitHub Release `vX.Y.Z`;
+   - **Desktop** bouwt Homebase Blood en de Electron-apps, en zet ze in GitHub Release `vX.Y.Z`. Blood leest
+     `Homebase-Blood.json` uit de nieuwste release; de Electron-apps lezen `latest*.yml`;
    - geïnstalleerde apps vinden die release binnen vier uur (of direct via *Controleren op updates…*), downloaden hem
      op de achtergrond en installeren hem bij herstarten;
    - wie een oudere app heeft, ziet in de web-app een melding met *Bijwerken* of *Nu herstarten*
      (`src/components/DesktopUpdate.tsx`).
-3. **Raakt een web-wijziging de schil van de app, pas dan ook `desktop/src` aan.** Denk aan:
+3. **Raakt een web-wijziging de schil van de app, pas dan ook `desktop-blood/` en
+   `blood-beta/windows/` aan (en `desktop/src` zolang de Electron-app meegaat).** Denk aan:
    - een nieuw domein waar je naartoe moet om in te loggen (lijst `IN_APP_HOSTS` in `desktop/src/main.ts`; andere
      adressen gaan naar de gewone browser);
    - nieuwe sneltoetsen of menu-items die de app hoort te tonen;
-   - iets wat de web-app van de app nodig heeft (uitbreiden van `window.homebaseDesktop` in `desktop/src/preload.ts`
+   - iets wat de web-app van de app nodig heeft (uitbreiden van `window.homebaseDesktop` in `desktop-blood/bridge.ts`
      en het type in `src/lib/desktop-client.ts`, en oude apps zonder die functie netjes laten terugvallen);
    - rechten zoals meldingen, klembord of camera (`setPermissionRequestHandler` in `main.ts`);
    - de downloadpagina `src/app/(werkplek)/download/` en de bestandsnamen in `src/lib/desktop.ts` (die moeten gelijk
-     blijven aan `artifactName` in `desktop/electron-builder.yml`).
+     blijven aan de namen in `desktop.yml`).
 4. Niet-gebruikersgerichte wijzigingen (alleen docs, tests, interne config) hoeven geen nieuwe versie.
 
 De app laadt de live web-app; de meeste wijzigingen zijn dus meteen in de app te zien, ook zonder nieuwe build. De
@@ -52,7 +54,7 @@ HOMEBASE_SMOKE=1 npx electron .   # rooktest: laadt de pagina, logt titel en bru
 npm run dist:mac   # lokale build in desktop/release/ (ongesigneerd tenzij CSC_* en APPLE_API_* gezet zijn)
 ```
 
-Meer uitleg: `desktop/README.md`.
+Meer uitleg: `desktop/README.md`. Homebase Blood bouwen en testen: `desktop-blood/README.md` en `blood-beta/README.md`.
 
 ## Controleren vóór oplevering
 

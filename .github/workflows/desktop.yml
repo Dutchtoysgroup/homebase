@@ -1,6 +1,7 @@
 name: Desktop
 
-# Bouwt de desktop-apps (macOS universeel + Windows) en zet ze in een GitHub Release vX.Y.Z.
+# Bouwt Homebase Blood (macOS en Windows) en de oude Electron-apps, en zet ze in een GitHub Release vX.Y.Z.
+# Blood haalt zijn updates uit Homebase-Blood.json in de nieuwste release (desktop-blood/update.m, blood-beta/windows/update.cpp).
 # Loopt vanzelf zodra er op main een versie in package.json staat waar nog geen release van is, dus bij elke
 # versieverhoging van de web-app. De apps werken zichzelf bij via die release (electron-updater) en de web-app
 # toont een melding aan wie een oudere versie heeft. Zie AGENTS.md § Desktop-apps.
@@ -149,9 +150,25 @@ jobs:
             desktop/release/*.blockmap
             desktop/release/latest*.yml
 
+  blood-macos:
+    name: Blood (macOS)
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true'
+    permissions: { contents: read, id-token: write, attestations: write }
+    uses: ./.github/workflows/blood-macos.yml
+    secrets: inherit
+
+  blood-windows:
+    name: Blood (Windows)
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true'
+    permissions: { contents: read, actions: read, id-token: write, attestations: write }
+    uses: ./.github/workflows/blood-windows.yml
+    secrets: inherit
+
   finalize:
     name: Release publiceren
-    needs: [prepare, build]
+    needs: [prepare, build, blood-macos, blood-windows]
     if: needs.prepare.outputs.release == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -159,6 +176,11 @@ jobs:
         with:
           path: dist
           pattern: desktop-*
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          path: blood
+          pattern: Homebase-Blood-*
           merge-multiple: true
 
       - env:
@@ -168,7 +190,15 @@ jobs:
         run: |
           set -euo pipefail
           R="$GITHUB_REPOSITORY"
-          NODIG="Homebase-macOS.dmg Homebase-macOS.zip latest-mac.yml Homebase-Windows-Setup.exe latest.yml"
+          MAC=Homebase-Blood-macOS-arm64
+          WIN=Homebase-Blood-Windows-x64
+          cp "blood/$MAC.dmg" "blood/$MAC.zip" "blood/$WIN-Setup.exe" "blood/$WIN.zip" dist/
+          # De apps vertrouwen alleen deze controlegetallen samen met onze handtekening op het bestand zelf.
+          sha() { sha256sum "dist/$1" | cut -d' ' -f1; }
+          jq -n --arg version "${TAG#v}" --arg mac "$(sha "$MAC.zip")" --arg windows "$(sha "$WIN-Setup.exe")" \
+            '{version: $version, mac: {sha256: $mac}, windows: {sha256: $windows}}' > dist/Homebase-Blood.json
+          cat dist/Homebase-Blood.json
+          NODIG="$MAC.dmg $MAC.zip $WIN-Setup.exe Homebase-Blood.json Homebase-macOS.dmg Homebase-macOS.zip latest-mac.yml Homebase-Windows-Setup.exe latest.yml"
           ls -la dist
           for nodig in $NODIG; do
             [ -f "dist/$nodig" ] || { echo "::error::$nodig is niet gebouwd"; exit 1; }
