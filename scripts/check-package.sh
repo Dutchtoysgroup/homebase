@@ -5,7 +5,15 @@
 set -euo pipefail
 zip="${1:-deploy/app.zip}"
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+server=""
+cleanup() {
+  if [ -n "$server" ]; then
+    kill "$server" 2>/dev/null || true
+    wait "$server" 2>/dev/null || true
+  fi
+  rm -r -- "$tmp"
+}
+trap cleanup EXIT
 unzip -q "$zip" -d "$tmp"
 bash "$tmp/link-externals.sh" "$tmp" >/dev/null
 
@@ -43,4 +51,24 @@ if ! node "$tmp/.next/server/chunks/check-externals.mjs"; then
   echo "FOUT: de server-editor laadt niet in het uitrolpakket" >&2
   fout=1
 fi
+
+# Test de ingepakte standalone-server, inclusief de compressieregels van Next.
+# De controle heeft geen database, mail of andere achtergrondtaken nodig.
+port=$(node -e 'const s=require("node:net").createServer(); s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
+check=$(cd "$(dirname "$0")" && pwd)/check-static.mjs
+(
+  cd "$tmp"
+  export HOSTNAME=127.0.0.1 PORT="$port" AUTH_SECRET=package-test-only AUTH_URL="http://127.0.0.1:$port"
+  export DATABASE_URL=postgres://test:test@127.0.0.1:1/build DATABASE_AUTH=local
+  export AUTOMATIONS_POLL=off FEEDBACK_MAIL_POLL=off NOTIFICATION_MAIL=off REMINDERS_POLL=off STALE_BOARDS=off WORK_INDEX_CHECK=off
+  exec node server.js
+) > "$tmp/server.log" 2>&1 &
+server=$!
+for _ in $(seq 1 50); do
+  kill -0 "$server" 2>/dev/null || { tail -20 "$tmp/server.log"; exit 1; }
+  if curl -fs --max-time 2 -o /dev/null "http://127.0.0.1:$port/blood"; then break; fi
+  sleep 0.2
+done
+curl -fs --max-time 4 -o /dev/null "http://127.0.0.1:$port/blood" || { tail -20 "$tmp/server.log"; exit 1; }
+(cd "$tmp" && node "$check" "$port")
 exit $fout

@@ -1,5 +1,8 @@
 import type { NextConfig } from "next";
 import pkg from "./package.json";
+import { compressStatic, compressed, source, usesBrotli } from "./scripts/compress-static";
+
+const production = process.env.NODE_ENV === "production";
 
 /**
  * Eigen id per uitrol (versie + commit). Next.js gebruikt dit om te merken dat een open venster nog de vorige versie
@@ -17,6 +20,13 @@ const nextConfig: NextConfig = {
   env: { HB_DEPLOYMENT_ID: deploymentId ?? "" },
   // Standalone-build: kleine map met alleen wat nodig is om op Azure App Service te draaien.
   output: "standalone",
+  // Homebase gebruikt eigen pictogrammen en afgeschermde profielfoto’s.
+  // Geen next/image of openbare beeldproxy. Sharp blijft lokaal voor de iconen
+  // van Blood, maar de server heeft de native en Wasm-bibliotheken niet nodig.
+  images: { unoptimized: true },
+  outputFileTracingExcludes: {
+    "next-server": ["**/node_modules/sharp/**/*", "**/node_modules/@img/sharp-*/**/*"],
+  },
   poweredByHeader: false,
   // API en MCP, Beheer en de Notion-import staan sinds 1.7.0 onder Instellingen; oude links en bladwijzers blijven werken.
   async redirects() {
@@ -26,9 +36,21 @@ const nextConfig: NextConfig = {
       { source: "/beheer", destination: "/instellingen/beheer", permanent: true },
     ];
   },
+  compiler: { runAfterProductionCompile: compressStatic },
+  async rewrites() {
+    return {
+      beforeFiles: production ? [{ ...usesBrotli, destination: compressed }] : [],
+      afterFiles: production ? [{ source: compressed, destination: "/asset-missing" }] : [],
+    };
+  },
   // De service worker (pushmeldingen, R23) altijd vers ophalen, anders blijft een oude versie hangen.
   async headers() {
     return [
+      ...(production ? [
+        { source, headers: [{ key: "Vary", value: "Accept-Encoding" }] },
+        { ...usesBrotli, headers: [{ key: "Content-Encoding", value: "br" }] },
+        { source: compressed, headers: [{ key: "Content-Encoding", value: "br" }] },
+      ] : []),
       { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache" }] },
       // The toolbar requests a content-versioned module and verifies its full
       // SHA-256 integrity before instantiation. Unversioned URLs still revalidate.

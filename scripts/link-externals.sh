@@ -6,7 +6,7 @@
 # en zip (en daarna Oryx op App Service) maakt van die symlinks gewone kopieën. Dan bestaat @blocknote/core twee keer
 # in het proces: één keer via de kopie (onze code) en één keer via node_modules (@blocknote/server-util). BlockNote
 # weigert dat ("Duplicate use of selection JSON ID multiple-node") en Yjs-objecten herkennen elkaar niet meer. Daarom
-# vervangen we bij het starten elke kopie weer door een symlink naar het echte pakket.
+# vervangen we bij het starten elke markering of kopie weer door een symlink naar het echte pakket.
 set -euo pipefail
 cd "${1:-$(dirname "$0")}"
 [ -d .next/node_modules ] || exit 0
