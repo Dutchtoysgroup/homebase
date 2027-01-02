@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import sharp from "sharp";
 import { t } from "../src/lib/teksten.ts";
@@ -58,6 +58,7 @@ if (windows) {
   mkdirSync("../public/blood", { recursive: true });
   blood("build", "homebase", "--target", "wasm32-unknown-unknown", "--emit", "cdylib", "--release",
     "-o", "../../../public/blood/homebase.wasm");
+  chmodSync("../public/blood/homebase.wasm", 0o644);
   for (const size of [32, 180, 192, 512]) writeFileSync("../public/blood/icon-" + size + ".png", await image(size));
   copyFileSync("../desktop-blood/Blood-LICENSE.txt", "../public/blood/Blood-LICENSE.txt");
 }

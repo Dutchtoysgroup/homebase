@@ -118,6 +118,10 @@ const nl = {
   "blood.werkplek": "Homebase-werkplek",
   "blood.konNietLaden": "De bèta kon niet starten. Probeer het opnieuw of open de gewone Homebase.",
   "blood.laden": "Homebase wordt geladen…",
+  "blood.login": "Log in met je EXIT-account. Je werkt met dezelfde borden, notities en taken als in Homebase.",
+  "blood.aanmelden": "Inloggen bij Homebase",
+  "blood.zoom": "Zoomniveau",
+  "blood.uitleg": "Webversie van Homebase Blood voor EXIT Toys.",
   // Updates (vraag 27: op pagina's en items heten berichten allebei "updates")
   "navigatie.home": "Homebase, naar je werkplek",
   "notities.deadline": "Deadline",
