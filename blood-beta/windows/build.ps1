@@ -38,9 +38,8 @@ try {
 Copy-Item out/sdk/LICENSE.txt out/app/WebView2-LICENSE.txt
 Copy-Item ../desktop-blood/Blood-LICENSE.txt out/app
 $exe = 'out/app/Homebase Blood.exe'
-$imports = llvm-readobj.exe --coff-imports $exe | Select-String 'Name:'
-Write-Host $imports
-if ($imports -match 'MSVCP1\d\d|VCRUNTIME1\d\d|WebView2Loader|mscoree|HomebaseCore') { throw 'Unexpected runtime dependency' }
+$imports = llvm-readobj.exe --coff-imports $exe
+$imports | Select-String 'Name:'
 Get-Item $exe | Select-Object Name, Length
 $test = Start-Process $exe -ArgumentList '--test' -PassThru
 if (!$test.WaitForExit(30000)) { $test.Kill(); throw 'Test timeout' }
@@ -52,3 +51,8 @@ $mirrors = 'downloads', 'phoenixnap.dl', 'pilotfiber.dl', 'master.dl' | ForEach-
     "https://$_.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip"
 }
 Get-VerifiedArchive $mirrors 'nsis' 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8'
+
+if ($imports -match 'MSVCP1\d\d|VCRUNTIME1\d\d|WebView2Loader|mscoree|HomebaseCore') {
+    $imports | Select-String -Pattern 'VCRUNTIME|MSVCP' -Context 0,14
+    throw 'Unexpected runtime dependency'
+}
