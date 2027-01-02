@@ -1,5 +1,6 @@
 "use client";
 
+import { visibleInterval } from "@/lib/visible-interval";
 import { amsterdam, vandaag } from "@/lib/datum";
 import { t } from "@/lib/teksten";
 import {
@@ -948,15 +949,12 @@ export function Comments({
   useEffect(() => {
     if (!initial) load();
     else if (initial.threads.length) void markUpdatesSeenAction(pageId).then(announceNotificationsRead, () => {});
-    const refresh = () => document.visibilityState === "visible" && load();
-    const t = setInterval(refresh, 30_000);
+    const stop = visibleInterval(30_000, load, load);
     const veranderd = (e: Event) => (e as CustomEvent<string>).detail === pageId && load();
-    window.addEventListener("focus", refresh);
     window.addEventListener(COMMENTS_CHANGED, veranderd);
     return () => {
-      clearInterval(t);
+      stop();
       window.removeEventListener(COMMENTS_CHANGED, veranderd);
-      window.removeEventListener("focus", refresh);
     };
   }, [load, initial, pageId]);
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { watchClock } from "@/lib/visible-interval";
 import { awayLabel } from "@/lib/away-model";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { showToast } from "@/components/Toast";
@@ -918,8 +919,7 @@ function TimeCell({ rowId, editable }: { rowId: string; editable: boolean }) {
   const running = Boolean(mine) || (t?.others ?? 0) > 0;
   useEffect(() => {
     if (!running) return;
-    const i = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(i);
+    return watchClock(() => tick((n) => n + 1));
   }, [running]);
   useEffect(() => setLocal(null), [t?.seconds, t?.mine]);
   const seconds = base + (mine ? (Date.now() - Date.parse(mine)) / 1000 : 0);

@@ -1,5 +1,6 @@
 "use client";
 
+import { visibleInterval } from "@/lib/visible-interval";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Link2, ListTree, MoreHorizontal, Pencil, X } from "lucide-react";
@@ -45,16 +46,14 @@ export function usePlacements(boardId: string, initial?: Placement[]) {
     const stop = watchPlacements(boardId, reload);
     // De inhoud van een gekoppeld item kan op een ander bord veranderen. Controleer die
     // elke 30 s. Zonder koppelingen volstaan seintjes, focus en een vangnet voor gemiste wijzigingen.
-    const timer = setInterval(() => {
+    const stopPolling = visibleInterval(30_000, () => {
       if (hasLinks.current || !liveConnected(boardId) || Date.now() - lastRead.current >= 120_000) reload();
-    }, 30_000);
-    window.addEventListener("focus", reload);
+    }, reload);
     window.addEventListener(ROWS_CHANGED, reload);
     return () => {
       latest.current++;
       stop();
-      clearInterval(timer);
-      window.removeEventListener("focus", reload);
+      stopPolling();
       window.removeEventListener(ROWS_CHANGED, reload);
     };
   }, [boardId, reload, initial]);

@@ -1,5 +1,6 @@
 "use client";
 
+import { visibleInterval } from "@/lib/visible-interval";
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
@@ -7,8 +8,7 @@ import { useRouter } from "next/navigation";
 export function AutoRefresh({ everyMs }: { everyMs: number }) {
   const router = useRouter();
   useEffect(() => {
-    const t = setInterval(() => router.refresh(), everyMs);
-    return () => clearInterval(t);
+    return visibleInterval(everyMs, () => router.refresh());
   }, [router, everyMs]);
   return null;
 }

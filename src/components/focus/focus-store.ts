@@ -1,5 +1,6 @@
 "use client";
 
+import { watchClock } from "@/lib/visible-interval";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { FocusResult } from "@/app/focus-actions";
 import type { FocusSnapshot } from "@/lib/focus";
@@ -92,8 +93,7 @@ export function useTick(active: boolean) {
   const [, setN] = useState(0);
   useEffect(() => {
     if (!active) return;
-    const t = setInterval(() => setN((n) => n + 1), 1000);
-    return () => clearInterval(t);
+    return watchClock(() => setN((n) => n + 1));
   }, [active]);
   return serverNow();
 }

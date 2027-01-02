@@ -6,6 +6,7 @@ import { MAX_TASK_CHIPS, type TaskChipInfo } from "@/lib/task-chip-model";
 vi.mock("@/app/actions", () => ({ taskChipsAction: vi.fn() }));
 const fetchChips = vi.mocked(taskChipsAction);
 const stop: (() => void)[] = [];
+let doc: EventTarget & { visibilityState: string };
 const task = (id: string, done = false): TaskChipInfo => ({
   id, title: id, done, status: null, due: null, owners: [], database: { id: "bord", title: "Taken" }, editable: true,
 });
@@ -13,7 +14,8 @@ const task = (id: string, done = false): TaskChipInfo => ({
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("window", new EventTarget());
-  vi.stubGlobal("document", { visibilityState: "visible" });
+  doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
+  vi.stubGlobal("document", doc);
   fetchChips.mockImplementation(async ids => ids.map(id => task(id)));
 });
 afterEach(() => {
@@ -38,9 +40,17 @@ it("ververst alleen open actiepunten en meldt alleen gewijzigde gegevens", async
   window.dispatchEvent(new Event("focus"));
   await vi.advanceTimersByTimeAsync(40);
   expect(fetchChips).toHaveBeenLastCalledWith(["b"]);
-  vi.stubGlobal("document", { visibilityState: "hidden" });
+  doc.visibilityState = "hidden";
+  doc.dispatchEvent(new Event("visibilitychange"));
+  expect(vi.getTimerCount()).toBe(0);
   await vi.advanceTimersByTimeAsync(60_000);
   expect(fetchChips).toHaveBeenCalledTimes(2);
+  doc.visibilityState = "visible";
+  doc.dispatchEvent(new Event("visibilitychange"));
+  window.dispatchEvent(new Event("focus"));
+  await vi.advanceTimersByTimeAsync(40);
+  expect(fetchChips).toHaveBeenCalledTimes(3);
+  expect(fetchChips).toHaveBeenLastCalledWith(["b"]);
   stop.shift()!();
   expect(vi.getTimerCount()).toBe(0);
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { visibleInterval } from "@/lib/visible-interval";
 import { useEffect, useSyncExternalStore } from "react";
 import { getUnreadNotificationCount } from "@/app/actions";
 import { desktop } from "./desktop-client";
@@ -56,15 +57,13 @@ export function unreadChanged() {
 
 function watch() {
   const again = () => void refreshUnread();
-  const timer = setInterval(again, POLL_MS);
-  window.addEventListener("focus", again);
+  const stopPolling = visibleInterval(POLL_MS, again, again);
   // De desktop-app ziet nieuwe meldingen soms eerder (of heeft er een gelezen gemarkeerd).
   const offDesktop = desktop()?.onNotifications?.((n) => setUnread(n.unread));
   // De server zette meldingen op gelezen omdat je een item opende of de updates zag (besluit 1).
   const offRead = onNotificationsRead(again);
   return () => {
-    clearInterval(timer);
-    window.removeEventListener("focus", again);
+    stopPolling();
     offDesktop?.();
     offRead();
   };

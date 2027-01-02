@@ -1,5 +1,6 @@
 "use client";
 
+import { visibleInterval } from "@/lib/visible-interval";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChartColumn, Settings2, X } from "lucide-react";
@@ -304,10 +305,10 @@ export function ChartBlockView({ props, update, editable }: { props: ChartProps;
       setFailed(list.filter((_, i) => !got[i]));
     };
     void load();
-    const timer = setInterval(() => document.visibilityState === "visible" && load(), 60_000);
+    const stop = visibleInterval(60_000, load);
     return () => {
       stale = true;
-      clearInterval(timer);
+      stop();
     };
   }, [idsKey, zichtbaar]);
 
@@ -323,10 +324,10 @@ export function ChartBlockView({ props, update, editable }: { props: ChartProps;
         if (!stale) setChanges(got);
       });
     void load();
-    const timer = setInterval(() => document.visibilityState === "visible" && load(), 5 * 60_000);
+    const stop = visibleInterval(5 * 60_000, load);
     return () => {
       stale = true;
-      clearInterval(timer);
+      stop();
     };
   }, [kind, idsKey, weeks, zichtbaar]);
 

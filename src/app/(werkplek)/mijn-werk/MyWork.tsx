@@ -1,5 +1,6 @@
 "use client";
 
+import { visibleInterval } from "@/lib/visible-interval";
 import { Rondleiding } from "@/components/Rondleiding";
 import type { TeamKeuze } from "@/components/TeamKiezer";
 import type { Rondleiding as RondleidingData } from "@/lib/nieuw-account";
@@ -323,14 +324,12 @@ export function MyWork({ departure, initial, initialFinished, initialPlan = null
   }, [beginTasks, beginFinished]);
   useEffect(() => {
     const changed = () => reload();
-    const refresh = () => document.visibilityState === "visible" && reload(viewRef.current !== "open");
+    const refresh = () => reload(viewRef.current !== "open");
     window.addEventListener(ROWS_CHANGED, changed);
-    window.addEventListener("focus", refresh);
-    const t = setInterval(refresh, 60_000);
+    const stop = visibleInterval(60_000, refresh, refresh);
     return () => {
       window.removeEventListener(ROWS_CHANGED, changed);
-      window.removeEventListener("focus", refresh);
-      clearInterval(t);
+      stop();
     };
   }, [reload]);
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { visibleInterval } from "@/lib/visible-interval";
 import { useEffect } from "react";
 import { clientDeploymentId, isNewVersionError, reloadForNewVersion } from "@/lib/new-version";
 
@@ -43,15 +44,11 @@ export function ChunkReload() {
         /* geen verbinding: later opnieuw */
       }
     };
-    const t = setInterval(check, CHECK_MS);
-    document.addEventListener("visibilitychange", check);
-    window.addEventListener("focus", check);
+    const stop = visibleInterval(CHECK_MS, check, check);
     return () => {
       window.removeEventListener("error", onError);
       window.removeEventListener("unhandledrejection", onRejection);
-      clearInterval(t);
-      document.removeEventListener("visibilitychange", check);
-      window.removeEventListener("focus", check);
+      stop();
     };
   }, []);
   return null;

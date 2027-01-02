@@ -1,5 +1,6 @@
 "use client";
 
+import { visibleInterval } from "@/lib/visible-interval";
 import { taskChipsAction } from "@/app/actions";
 import { MAX_TASK_CHIPS, type TaskChipInfo } from "@/lib/task-chip-model";
 
@@ -7,7 +8,7 @@ type Entry = { listeners: Set<() => void>; info?: TaskChipInfo; version: number 
 const active = new Map<string, Entry>();
 const queue = new Set<string>();
 let timer: ReturnType<typeof setTimeout> | null = null;
-let interval: ReturnType<typeof setInterval> | null = null;
+let stopPolling: (() => void) | null = null;
 let version = 0;
 
 export const getTaskChip = (id: string) => active.get(id)?.info;
@@ -48,14 +49,11 @@ export function requestTaskChip(id: string) {
 }
 
 function refresh() {
-  if (document.visibilityState === "visible") for (const id of active.keys()) requestTaskChip(id);
+  for (const id of active.keys()) requestTaskChip(id);
 }
 
 export function subscribeTaskChip(id: string, listener: () => void) {
-  if (!interval) {
-    interval = setInterval(refresh, 60_000);
-    window.addEventListener("focus", refresh);
-  }
+  stopPolling ??= visibleInterval(60_000, refresh, refresh);
   let entry = active.get(id);
   if (!entry) {
     entry = { listeners: new Set(), version: ++version };
@@ -69,10 +67,10 @@ export function subscribeTaskChip(id: string, listener: () => void) {
     active.delete(id);
     queue.delete(id);
     if (!active.size) {
-      if (interval) clearInterval(interval);
+      stopPolling?.();
+      stopPolling = null;
       if (timer) clearTimeout(timer);
-      interval = timer = null;
-      window.removeEventListener("focus", refresh);
+      timer = null;
     }
   };
 }

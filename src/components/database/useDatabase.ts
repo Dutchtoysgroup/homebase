@@ -1,5 +1,6 @@
 "use client";
 
+import { visibleInterval } from "@/lib/visible-interval";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   addDatabaseRow,
@@ -247,7 +248,6 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
   useEffect(() => {
     if (!enabled) return;
     if (!initial) void reload();
-    const visible = () => document.visibilityState === "visible";
     let debounce: ReturnType<typeof setTimeout> | null = null;
     const soon = () => {
       if (debounce) clearTimeout(debounce);
@@ -258,22 +258,18 @@ export function useDatabase(databaseId: string, initial?: InitialBoard, opts: { 
     };
     const stopWatching = watchDatabase(databaseId, soon);
     let lastFull = Date.now();
-    const tick = setInterval(() => {
-      if (!visible()) return;
+    const stopPolling = visibleInterval(POLL_MS, () => {
       if (Date.now() - lastFull > FULL_RELOAD_MS && inFlight.current === 0) {
         lastFull = Date.now();
         void reload();
       } else if (!liveConnected(databaseId)) soon();
-    }, POLL_MS);
-    const onFocus = () => visible() && soon();
-    window.addEventListener("focus", onFocus);
+    }, soon);
     // Het itempaneel (of een ander scherm) meldt dat er een rij is gewijzigd: meteen ophalen.
     window.addEventListener(ROWS_CHANGED, soon);
     return () => {
       stopWatching();
       if (debounce) clearTimeout(debounce);
-      clearInterval(tick);
-      window.removeEventListener("focus", onFocus);
+      stopPolling();
       window.removeEventListener(ROWS_CHANGED, soon);
     };
   }, [reload, initial, enabled, databaseId]);

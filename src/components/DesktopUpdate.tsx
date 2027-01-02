@@ -1,5 +1,6 @@
 "use client";
 
+import { visibleInterval } from "@/lib/visible-interval";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Download, RefreshCw, X } from "lucide-react";
@@ -49,7 +50,7 @@ export function DesktopUpdate({ reminder }: { reminder: UpdateReminder }) {
         .then((d: { version: string | null; versions?: string[] }) => setLatest({ version: d.version, versions: d.versions ?? [] }))
         .catch(() => {});
     load();
-    const t = setInterval(load, 30 * 60 * 1000);
+    const stop = visibleInterval(30 * 60 * 1000, load);
     const bridge = desktop();
     let off: (() => void) | undefined;
     if (bridge) {
@@ -57,7 +58,7 @@ export function DesktopUpdate({ reminder }: { reminder: UpdateReminder }) {
       off = bridge.onUpdate(setState);
     }
     return () => {
-      clearInterval(t);
+      stop();
       off?.();
     };
   }, []);

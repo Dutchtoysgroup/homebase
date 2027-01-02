@@ -1,5 +1,6 @@
 "use client";
 
+import { visibleInterval } from "@/lib/visible-interval";
 import { ItemLink } from "@/components/ItemPanel";
 import { useLab } from "@/components/Labs";
 import { bewaarVenster, leesVenster } from "@/lib/bord-venster";
@@ -58,8 +59,7 @@ function useBoards(sources: CalendarSource[]) {
     if (!key) return;
     const list = key.split(",");
     list.forEach((id) => void load(id));
-    const timer = setInterval(() => document.visibilityState === "visible" && list.forEach((id) => void load(id)), 60_000);
-    return () => clearInterval(timer);
+    return visibleInterval(60_000, () => list.forEach((id) => void load(id)));
   }, [key, load]);
 
   return { loaded, reload: load };
