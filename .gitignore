@@ -14,3 +14,6 @@ scripts/ux-meting/uit/
 
 # Interne documenten (alleen lokaal; deze repo is openbaar)
 /intern/
+
+# Static Blood login and toolbar built before Next.js.
+src/app/blood/ui.generated.json

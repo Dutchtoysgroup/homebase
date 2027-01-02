@@ -8,6 +8,11 @@
     "node": ">=22"
   },
   "scripts": {
+    "blood:ui": "node --import tsx scripts/build-blood.tsx",
+    "predev": "npm run blood:ui",
+    "prebuild": "npm run blood:ui",
+    "pretest": "npm run blood:ui",
+    "pretypecheck": "npm run blood:ui",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -53,6 +58,8 @@
     "@types/react-dom": "19.3.0",
     "@types/web-push": "^3.6.4",
     "drizzle-kit": "0.31.11",
+    "esbuild": "0.28.2",
+    "tsx": "4.23.15",
     "typescript": "5.9.3",
     "vitest": "5.1.2"
   },

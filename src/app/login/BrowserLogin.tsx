@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { desktop } from "@/lib/desktop-client";
-import { MicrosoftLogo } from "@/components/MicrosoftLogin";
+import { MicrosoftLogo } from "@/components/MicrosoftLogo";
 
 /**
  * Inloggen in de desktop-app (1.5.0 en nieuwer): via de gewone browser, waar je meestal al bent ingelogd. Zie

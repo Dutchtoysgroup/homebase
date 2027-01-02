@@ -28,7 +28,20 @@ const nextConfig: NextConfig = {
   },
   // De service worker (pushmeldingen, R23) altijd vers ophalen, anders blijft een oude versie hangen.
   async headers() {
-    return [{ source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache" }] }];
+    return [
+      { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache" }] },
+      // The toolbar requests a content-versioned module and verifies its full
+      // SHA-256 integrity before instantiation. Unversioned URLs still revalidate.
+      {
+        source: "/blood/homebase.wasm",
+        has: [{ type: "query", key: "v", value: ".+" }],
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+      {
+        source: "/blood/:asset(icon-.*[.]png|changa-one-latin[.]woff2)",
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400" }],
+      },
+    ];
   },
   // De Notion-import zet blokken op de server om met BlockNote; die pakketten (en jsdom) laden we als gewone
   // Node-pakketten in plaats van ze te bundelen, anders werken ze niet in servercomponenten en serveracties.

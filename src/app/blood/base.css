@@ -1,0 +1,21 @@
+* { box-sizing: border-box; }
+:root { color-scheme: light dark; --body: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+:root[data-thema="licht"] { color-scheme: light; }
+:root[data-thema="donker"] { color-scheme: dark; }
+body { margin: 0; font: 15px/1.5 var(--body); }
+button, select { font: inherit; color: inherit; cursor: pointer; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.signin, .shell {
+  --primary: light-dark(#b91332, #ff8193);
+  --primary-foreground: light-dark(white, #240509);
+  --ring: var(--primary);
+  --card: light-dark(white, #241f21);
+  --foreground: light-dark(#251d20, #fffafb);
+  --secondary: light-dark(#f4eff0, #3c3034);
+  --hairline: light-dark(rgb(35 20 25 / 11%), rgb(255 255 255 / 11%));
+  color: var(--foreground);
+  background: light-dark(#faf7f7, #191517);
+}
+.badge { display: inline-flex; align-items: center; vertical-align: middle; font: 650 12px/1.5 var(--body); border-radius: 6px; background: color-mix(in srgb, var(--primary) 10%, transparent); color: var(--primary); padding: 2px 7px; }
+.mark { background: url("/blood/icon-192.png") center/contain no-repeat; width: 38px; height: 38px; flex: none; }

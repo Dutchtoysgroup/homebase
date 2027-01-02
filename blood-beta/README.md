@@ -38,16 +38,48 @@ Aanmelden gebeurt in het hoofdvenster. Daarna opent de werkplek binnen dezelfde 
 met een aparte balk voor navigatie en zoom. De pijl rechtsboven opent de huidige pagina
 in de gewone web-app. Bij herladen van het hele tabblad begin je weer in Mijn werk.
 
-`prepare.mjs` combineert de Blood-code voor het menu met de navigatiecode van de Mac-app
-en bouwt die voor Windows of WebAssembly. De webbuild staat in `public/blood/`, zodat
-de normale webrelease geen extra compiler hoeft te installeren. Na wijzigingen aan de
-Blood-code of het icoon bouw je de bestanden opnieuw vanuit de hoofdmap met
-[Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30) en `wasm-ld` op het zoekpad.
+De aanmeldpagina gebruikt geen JavaScript-framework. De werkplek start direct in het
+eigen venster en opent menuopties via de bestaande router. De Blood-module voor
+WebAssembly levert de zes menupaden en de zoomstappen. Zonder de module blijft de
+werkplek bereikbaar. De gewone Microsoft-aanmelding gebruikt Auth.js en de bestaande
+sessie. Gebruikersgegevens worden niet in de vaste sjablonen bewaard.
+
+### Bouwen en controleren
+
+De broncode in `pages.blood` en `../desktop-blood/zoom.blood` is gedeeld met Windows.
+De geoptimaliseerde module en pictogrammen staan in `public/blood/`. Voor de gewone
+webrelease volstaat `npm ci` en `npm run build`. Het script `scripts/build-blood.tsx`
+maakt de vaste aanmeldpagina’s en werkbalk, berekent de hashes voor het inhoudsbeleid
+(CSP) en neemt de integriteitscontrole van WebAssembly op. Bij lokaal doorwerken
+aan deze sjablonen of teksten ververst `npm run blood:ui` de uitvoer.
+
+Bouw de module opnieuw na wijzigingen aan Blood-code of pictogrammen. Gebruik
+[Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30), Node 22 en
+`wasm-ld` (Zig 0.15.2) op het zoekpad. Binaryen is alleen nodig voor deze stap.
 
 ```sh
 npm ci
+npm ci --prefix blood-beta/web --ignore-scripts
 node --import tsx blood-beta/prepare.mjs
+npm run blood:ui
+bash blood-beta/web/package.sh
 ```
 
-Neem de gegenereerde bestanden mee in de commit. De Homebase-tests laden de geleverde
-WebAssembly-module en controleren de routes en het zoombereik.
+Neem de wijzigingen in `public/blood/` mee in de commit. De handmatige workflow
+**Homebase Blood Web** bouwt de bestanden op `main` opnieuw met gecontroleerde
+compilers, vergelijkt ze met de repository en ondertekent de herkomst van de module,
+de sjablonen en het verificatiearchief. [Controleer de herkomst](web/VERIFICATIE.md).
+
+### Prestaties
+
+`npm run test:snelheid` controleert de uitgepakte bestanden, grote borden en notities.
+De test voor Blood meet daarnaast drie keer de eerste weergave, het netwerkverkeer
+en de JavaScript-heap na garbage collection, met en zonder sessie. De menutest
+controleert dat de werkplek open blijft. De uitkomst staat in `blood.json` naast
+`meting.json`. Gebruik hiervoor alleen een aparte lokale testdatabase. Het
+[testscript](../scripts/snelheid/run.sh) vult die database opnieuw.
+
+In de productiebuild maakt Next vooraf Brotli-kopieën van statische scripts en CSS.
+Browsers zonder Brotli behouden de bestaande levering. De controle in
+`scripts/check-package.sh` start het Azure-pakket op een tijdelijke lokale poort en
+vergelijkt elke gedecodeerde bundel met het origineel.

@@ -26,6 +26,19 @@ const ECHO_MS = 700;
 export function DesktopCommandos() {
   const router = useRouter();
 
+  // The Blood menus and same-origin frame reuse Next navigation and the existing
+  // workspace state instead of downloading and hydrating another document.
+  useEffect(() => {
+    const navigate = (event: Event) => {
+      const path: unknown = (event as CustomEvent).detail;
+      if (typeof path !== "string" || !/^\/[a-z-]+$/.test(path)) return;
+      event.preventDefault();
+      router.push(path);
+    };
+    window.addEventListener("homebase:blood-go", navigate);
+    return () => window.removeEventListener("homebase:blood-go", navigate);
+  }, [router]);
+
   useEffect(() => {
     const d = desktop();
     if (!d?.setCommands && !d?.onCommand) return;
